@@ -9,17 +9,21 @@
     {
       "name": "sxnzs-skills",
       "source": "./",
-      "description": "Agent skills for the work before, during and after code: idea development, design, test-first building, debugging, review, verification, research and writing.",
+      "description": "Eleven portable skills for design, debugging, review, repository maintenance and agent workflows, adapted from Kit Langton and local practices.",
       "category": "engineering",
       "keywords": [
-        "engineering",
         "skills",
-        "code-review",
-        "debugging",
-        "tdd",
+        "api-design",
+        "simplify",
+        "swarm",
+        "effect",
+        "decisions",
+        "catch-up",
+        "first-principles",
+        "debug",
+        "review",
         "design",
-        "writing",
-        "research"
+        "bonsai"
       ]
     }
   ]

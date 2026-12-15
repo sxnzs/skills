@@ -3,6 +3,20 @@
 Versions follow `package.json`; both plugin manifests carry the same version,
 and `npm run check` fails if they drift.
 
+## Unreleased
+
+- **Breaking:** eleven plugin skills. Catch-up includes PR briefs, simplify
+  includes scoped gardening, and bonsai replaces agent-setup. Debug stays
+  separate from first-principles. Retired names are not aliases.
+- Bonsai setup stops at the requested tooling fix. Whole-repo changes require
+  a clean baseline, explicit phase approval and passing checks.
+- Add optional Blood CLI checks and a personal bundle combining Kit's
+  original files with the four local skills.
+- Add a separate personal download command for Kit's original files with
+  SHA-256 checks, including all nine Effect references.
+- Validate handoffs without a central router and check that references ship
+  with their skill.
+
 ## 1.1.0
 
 The skills now work as one set: each names where its work goes next, and two

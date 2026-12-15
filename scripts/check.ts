@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkLanes, readHandoffs, syncDocs } from './graph.ts';
 
@@ -104,17 +104,38 @@ export function validate(root: string): string[] {
   if (existsSync(docsDir)) {
     errors.push(...syncDocs(root, skills, edges));
     const readme = join(docsDir, 'README.md');
-    if (existsSync(readme) && names.includes('next')) errors.push(...checkLanes(readFileSync(readme, 'utf8'), edges, names));
+    if (existsSync(readme) && skills.length > 1) errors.push(...checkLanes(readFileSync(readme, 'utf8'), edges, names));
   }
   errors.push(...checkPins(root, docs));
+  // A single-skill install must include every branch it links to.
+  const links = new Map<string, string[]>();
   for (const doc of docs) {
     const path = join(root, doc);
     if (!existsSync(path)) { errors.push(`${doc}: missing document`); continue; }
+    const targets: string[] = [];
+    links.set(doc, targets);
     for (const match of readFileSync(path, 'utf8').matchAll(/\]\(([^)]+)\)/g)) {
       const target = match[1].replace(/^<([^>]+)>$/, '$1');
       if (/^https?:\/\//i.test(target)) continue;
       const link = target.split('#')[0];
-      if (link && !existsSync(resolve(dirname(path), link))) errors.push(`${doc}: broken link ${target}`);
+      if (!link) continue;
+      const dest = resolve(dirname(path), link);
+      if (!existsSync(dest)) errors.push(`${doc}: broken link ${target}`);
+      targets.push(relative(root, dest));
+    }
+  }
+  for (const { bucket, name } of skills) {
+    const dir = join('skills', bucket, name);
+    const reachable = new Set([join(dir, 'SKILL.md')]);
+    for (const doc of reachable) {
+      for (const target of links.get(doc) ?? []) {
+        if (!target.startsWith(dir + sep)) errors.push(`${doc}: link outside skill: ${target}`);
+        else reachable.add(target);
+      }
+    }
+    for (const doc of docs) {
+      if (doc.startsWith(join(dir, 'references') + sep) && !reachable.has(doc))
+        errors.push(`${name}: unreachable reference ${doc}`);
     }
   }
   return errors;

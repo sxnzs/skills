@@ -15,9 +15,13 @@ stay model-portable; model IDs, effort and workarounds go in `evals/MODELS.md`.
 Every skill ends with a `## Handoffs` block: `- <when> → run|suggest **skill**`,
 siblings by name only, never blocking if absent. Edit it in the `SKILL.md`, then
 run `node scripts/graph.ts --write` to regenerate the graph and handoff tables
-in `docs/`; a new skill also needs an inbound handoff and an entry in `next`.
+in `docs/`; a new skill also needs an inbound handoff. Only upstream skills belong
+in `kit.lock.json`. Personal installs keep Kit's eight originals (including
+`pr-brief`, a reference under `catch-up` in the plugin) plus four local skills.
+Keep specialist methods in the skill's own `references/` tree, reachable by
+conditional Markdown links from `SKILL.md` so a single-skill install works.
 Lanes in `docs/README.md` may only use real handoffs.
-How to write for agents is in `skills/productivity/writing/references/agent-facing.md`.
+How to write for agents is in `docs/agent-facing.md`.
 
 Adding, renaming or moving a skill touches four places: its folder, its page at
 `docs/<bucket>/<name>.md`, the `skills` array in `.claude-plugin/plugin.json`,

@@ -1,7 +1,7 @@
 {
   "name": "sxnzs-skills",
   "version": "1.1.0",
-  "description": "Agent skills for the work before, during and after code: idea development, design, test-first building, debugging, review, verification, research and writing.",
+  "description": "Eleven portable skills for design, debugging, review, repository maintenance and agent workflows, adapted from Kit Langton and local practices.",
   "author": {
     "name": "Santiago Sainz",
     "url": "https://github.com/sxnzs"
@@ -10,32 +10,30 @@
   "repository": "https://github.com/sxnzs/skills",
   "license": "MIT",
   "keywords": [
-    "engineering",
     "skills",
-    "code-review",
-    "debugging",
-    "tdd",
+    "api-design",
+    "simplify",
+    "swarm",
+    "effect",
+    "decisions",
+    "catch-up",
+    "first-principles",
+    "debug",
+    "review",
     "design",
-    "writing",
-    "research"
+    "bonsai"
   ],
   "skills": [
-    "./skills/design/idea-development",
-    "./skills/design/motion-design",
-    "./skills/design/ui-design",
-    "./skills/design/visual-design",
-    "./skills/engineering/agent-setup",
-    "./skills/engineering/code-review",
-    "./skills/engineering/codebase-improvement",
-    "./skills/engineering/critic",
-    "./skills/engineering/diagnosing-bugs",
-    "./skills/engineering/explain-code",
-    "./skills/engineering/feature-development",
-    "./skills/engineering/write-swift",
-    "./skills/productivity/close-out",
-    "./skills/productivity/next",
-    "./skills/productivity/research",
-    "./skills/productivity/teach",
-    "./skills/productivity/writing"
+    "./skills/design/api-design",
+    "./skills/design/design",
+    "./skills/engineering/bonsai",
+    "./skills/engineering/debug",
+    "./skills/engineering/effect",
+    "./skills/engineering/first-principles",
+    "./skills/engineering/review",
+    "./skills/engineering/simplify",
+    "./skills/engineering/swarm",
+    "./skills/productivity/catch-up",
+    "./skills/productivity/decisions"
   ]
 }

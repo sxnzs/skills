@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url';
 export type Skill = { bucket: string, name: string };
 export type Edge = { from: string, to: string, mode: 'run' | 'suggest', when: string };
 
-// Skills that plan, design, explain or verify; they suggest editing skills but never run them unasked.
-const NO_AUTO_EDIT = ['idea-development', 'ui-design', 'visual-design', 'motion-design', 'explain-code', 'critic', 'code-review', 'research', 'teach'];
-const EDITING = ['feature-development', 'diagnosing-bugs', 'codebase-improvement', 'agent-setup'];
+// An informational request must not silently start edits or delegate a swarm.
+const EXPLICIT_ONLY = ['bonsai', 'simplify', 'swarm'];
+const NO_AUTO_EDIT = ['api-design', 'catch-up', 'decisions', 'first-principles', 'swarm', 'review', 'design'];
+const EDITING = ['effect', 'debug', 'design'];
 
 export const PREFACE = '**run** continues into that skill with this context unless the request stops short of it, '
   + 'then it is only suggested. **suggest** names it in one closing line once the deliverable is final and never '
@@ -46,16 +47,14 @@ export function readHandoffs(root: string, skills: Skill[]): { edges: Edge[], er
       if (!names.includes(to)) errors.push(`${name}: handoff to unknown skill ${to}`);
       else if (to === name) errors.push(`${name}: handoff to itself`);
       else if (seen.has(to)) errors.push(`${name}: duplicate handoff to ${to}`);
-      else if (mode === 'run' && NO_AUTO_EDIT.includes(name) && EDITING.includes(to)) errors.push(`${name}: handoff to ${to} must be suggest (${name} never starts edits unasked)`);
+      else if (mode === 'run' && (EXPLICIT_ONLY.includes(to) || (NO_AUTO_EDIT.includes(name) && EDITING.includes(to))))
+        errors.push(`${name}: handoff to ${to} must be suggest (explicit request required)`);
       else { seen.add(to); edges.push({ from: name, to, mode: mode as Edge['mode'], when }); }
     }
     if (!list.length) errors.push(`${name}: Handoffs block has no entries`);
   }
-  if (!names.includes('next')) return { edges, errors };
-  for (const { name } of skills) {
-    if (name === 'next') continue;
-    if (!edges.some(edge => edge.from === 'next' && edge.to === name)) errors.push(`next: missing handoff to ${name}`);
-    if (!edges.some(edge => edge.to === name && edge.from !== 'next')) errors.push(`${name}: no skill hands off to it (only next does)`);
+  for (const name of names) {
+    if (!edges.some(edge => edge.to === name)) errors.push(`${name}: no incoming handoff`);
   }
   return { edges, errors };
 }
@@ -65,26 +64,26 @@ const page = (skill: Skill) => `../${skill.bucket}/${skill.name}.md`;
 function pageSection(skill: Skill, skills: Skill[], edges: Edge[]): string {
   const link = (name: string) => `[${name}](${page(skills.find(other => other.name === name)!)})`;
   const out = edges.filter(edge => edge.from === skill.name);
-  const into = edges.filter(edge => edge.to === skill.name && edge.from !== 'next').map(edge => link(edge.from));
+  const into = edges.filter(edge => edge.to === skill.name).map(edge => link(edge.from));
   const rows = out.map(edge => `| ${edge.when} | ${edge.mode === 'run' ? 'runs' : 'suggests'} ${link(edge.to)} |`);
   return ['## Handoffs', '', '| When | Then |', '| --- | --- |', ...rows, '',
-    into.length ? `Reached from ${into.join(', ')}.` : 'Reached from [next](../productivity/next.md) only.'].join('\n');
+    into.length ? `Reached from ${into.join(', ')}.` : 'No incoming handoffs.'].join('\n');
 }
 
 function overview(skills: Skill[], edges: Edge[]): string {
   const buckets = [...new Set(skills.map(skill => skill.bucket))];
-  const run = edges.filter(edge => edge.mode === 'run' && edge.from !== 'next');
+  const run = edges.filter(edge => edge.mode === 'run');
   const id = (name: string) => name.replace(/-/g, '_');
   const lines = ['```mermaid', 'flowchart LR'];
   for (const bucket of buckets) {
-    lines.push(`  subgraph ${bucket}`);
-    for (const skill of skills.filter(other => other.bucket === bucket && other.name !== 'next'))
+    lines.push(`  subgraph bucket_${bucket}[${bucket}]`);
+    for (const skill of skills.filter(other => other.bucket === bucket))
       lines.push(`    ${id(skill.name)}[${skill.name}]`);
     lines.push('  end');
   }
   for (const edge of run) lines.push(`  ${id(edge.from)} --> ${id(edge.to)}`);
   lines.push('```', '', '| Skill | Runs | Suggests |', '| --- | --- | --- |');
-  for (const skill of skills.filter(other => other.name !== 'next')) {
+  for (const skill of skills) {
     const list = (mode: Edge['mode']) => edges.filter(edge => edge.from === skill.name && edge.mode === mode)
       .map(edge => edge.to).join(', ') || '–';
     lines.push(`| [${skill.name}](${page(skill).replace('../', '')}) | ${list('run')} | ${list('suggest')} |`);

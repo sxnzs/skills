@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validate } from './check.ts';
+import { copyLocalSkills, install } from './kit.ts';
 import { PREFACE, listSkills, readHandoffs, syncDocs } from './graph.ts';
 
 const good = '---\nname: test-skill\ndescription: A plan. Use when needed.\n---\n';
@@ -19,6 +20,57 @@ function fixture(run: (root: string, put: (path: string, text: string) => void) 
     run(root, put);
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
+
+test('personal install rejects changed bytes before creating any files', async () => {
+  const root = mkdtempSync('kit-test-');
+  try {
+    const dest = join(root, 'skills');
+    const changed = async () => new Response('unexpected revision');
+    await assert.rejects(install(dest, changed), /source changed/);
+    assert.equal(existsSync(dest), false);
+    await assert.rejects(install(root, changed), /not overwritten/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the portable catalog merges PR briefs but credits every personal source', () => {
+  const files = JSON.parse(readFileSync('kit.lock.json', 'utf8'));
+  const skills = listSkills('.');
+  const locked = Object.keys(files).filter(key => key.endsWith('/SKILL.md'));
+  const local = ['bonsai', 'debug', 'design', 'review'];
+  const sources = locked.map(key => key.split('/')[0]);
+  assert.equal(sources.length, 8);
+  const owner = (source: string) => source === 'pr-brief' ? 'catch-up' : source;
+  assert.deepEqual(skills.map(s => s.name).sort(), [...new Set([...local, ...sources.map(owner)])].sort());
+  assert.ok(existsSync('skills/productivity/catch-up/references/pr-brief.md'));
+  assert.ok(existsSync('skills/engineering/simplify/references/gardening.md'));
+  const lineage = readFileSync('LINEAGE.md', 'utf8');
+  for (const source of sources) {
+    const skill = skills.find(s => s.name === owner(source));
+    assert.ok(skill);
+    const { bucket, name } = skill;
+    const digest = files[source + '/SKILL.md'];
+    const anchor = source + '-' + digest.slice(0, 12);
+    assert.ok(lineage.includes('#### ' + source + ' ' + digest.slice(0, 12)));
+    assert.ok(lineage.includes(digest));
+    assert.ok(readFileSync(`docs/${bucket}/${name}.md`, 'utf8').includes('LINEAGE.md#' + anchor));
+  }
+  for (const file of Object.keys(files).filter(key => !locked.includes(key))) {
+    assert.ok(existsSync(join('skills/engineering/effect/references', file.split('/')[1])));
+  }
+});
+
+test('personal bundle copies the four local skills with references and runnable examples', () => {
+  const root = mkdtempSync('local-test-');
+  try {
+    copyLocalSkills(root);
+    assert.deepEqual(readdirSync(root).sort(), ['bonsai', 'debug', 'design', 'review']);
+    for (const path of ['debug/references/feedback-loops.md', 'review/references/verification.md',
+      'bonsai/references/tool-checks.md', 'bonsai/references/agent-setup.md',
+      'bonsai/references/transformation.md', 'design/examples/motion.mjs'])
+      assert.ok(existsSync(join(root, path)), path);
+    assert.throws(() => copyLocalSkills(root));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('valid repository, quoted scalar, and HTTP links', () => fixture((root, put) => {
   put('README.md', '[web](https://example.com/missing)');
@@ -53,6 +105,8 @@ for (const doc of ['README.md', 'LINEAGE.md', 'evals/cases.md', 'skills/test-buc
   'skills/test-bucket/test-skill/references/nested/method.md']) {
   test(`links relative to ${doc}`, () => fixture((root, put) => {
     const prefix = doc.endsWith('SKILL.md') ? good : '';
+    if (doc.includes('/references/'))
+      put('skills/test-bucket/test-skill/SKILL.md', good + '[method](references/nested/method.md)');
     put(doc, prefix + '[missing](missing.md#section)');
     assert.ok(validate(root).some(error => error === `${doc}: broken link missing.md#section`));
     const dir = join(doc, '..');
@@ -143,6 +197,17 @@ function pair(run: (root: string, put: (path: string, text: string) => void) => 
   });
 }
 
+test('a reference must ship with its skill and be reachable from its entry point', () => fixture((root, put) => {
+  const dir = 'skills/test-bucket/test-skill';
+  put(`${dir}/references/a.md`, '[b](b.md)');
+  put(`${dir}/references/b.md`, '[a](a.md)');
+  assert.ok(validate(root).some(error => /unreachable reference/.test(error)));
+  put(`${dir}/SKILL.md`, good + '[a](references/a.md)');
+  assert.deepEqual(validate(root), []);
+  put(`${dir}/references/b.md`, '[outside](../../../../README.md)');
+  assert.ok(validate(root).some(error => /outside skill/.test(error)));
+}));
+
 test('valid handoff pair', () => pair((root) => assert.deepEqual(validate(root), [])));
 
 for (const [label, text, expected] of [
@@ -158,28 +223,33 @@ for (const [label, text, expected] of [
   assert.ok(validate(root).some(error => expected.test(error)), validate(root).join('\n'));
 }));
 
-test('planning and read-only skills may not run editing skills', () => pair((root, put) => {
-  put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', ['- A → run **other-skill**', '- B → run **critic**']));
-  put('skills/test-bucket/critic/SKILL.md', skill('critic', ['- Fails → run **feature-development**']));
-  put('skills/test-bucket/feature-development/SKILL.md', skill('feature-development', ['- Built → run **critic**']));
-  assert.ok(validate(root).some(error => /critic: handoff to feature-development must be suggest/.test(error)));
-  put('skills/test-bucket/critic/SKILL.md', skill('critic', ['- Fails → suggest **feature-development**']));
+test('briefings may not run editing skills', () => pair((root, put) => {
+  put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', ['- A → run **other-skill**', '- B → run **catch-up**']));
+  put('skills/test-bucket/catch-up/SKILL.md', skill('catch-up', ['- Fails → run **debug**']));
+  put('skills/test-bucket/debug/SKILL.md', skill('debug', ['- Built → run **catch-up**']));
+  assert.ok(validate(root).some(error => /catch-up: handoff to debug must be suggest/.test(error)));
+  put('skills/test-bucket/catch-up/SKILL.md', skill('catch-up', ['- Fails → suggest **debug**']));
   assert.deepEqual(validate(root), []);
 }));
+
+for (const name of ['bonsai', 'simplify', 'swarm']) {
+  test(`${name} cannot be started by an automatic handoff`, () => pair((root, put) => {
+    put(`skills/test-bucket/${name}/SKILL.md`, skill(name, ['- Ready → suggest **test-skill**']));
+    put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', [
+      '- Other work → suggest **other-skill**', `- More work → run **${name}**`,
+    ]));
+    assert.ok(validate(root).some(error => error.includes(`handoff to ${name} must be suggest`)));
+  }));
+}
 
 test('handoff entries may wrap across lines', () => pair((root, put) => {
   put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', ['- Work shifts\n  across lines → run **other-skill**']));
   assert.deepEqual(readHandoffs(root, listSkills(root)).errors, []);
 }));
 
-test('next must hand off to every skill and every skill needs an inbound edge', () => pair((root, put) => {
-  put('skills/test-bucket/next/SKILL.md', skill('next', ['- Lost → suggest **test-skill**']));
-  put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', ['- Work shifts → run **next**']));
-  put('skills/test-bucket/other-skill/SKILL.md', skill('other-skill', ['- Work shifts → run **next**']));
-  const errors = validate(root);
-  assert.ok(errors.includes('next: missing handoff to other-skill'));
-  assert.ok(errors.includes('test-skill: no skill hands off to it (only next does)'));
-  assert.ok(!errors.some(error => /next: no skill/.test(error)));
+test('every skill needs an inbound handoff without a central router', () => pair((root, put) => {
+  put('skills/test-bucket/isolated/SKILL.md', skill('isolated', ['- Help → suggest **other-skill**']));
+  assert.ok(validate(root).includes('isolated: no incoming handoff'));
 }));
 
 test('generated handoff docs must match the skills', () => pair((root, put) => {
@@ -195,17 +265,17 @@ test('generated handoff docs must match the skills', () => pair((root, put) => {
 }));
 
 test('lanes must follow real handoffs', () => pair((root, put) => {
-  put('skills/test-bucket/next/SKILL.md', skill('next', ['- A → suggest **test-skill**', '- B → suggest **other-skill**']));
-  put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', ['- A → run **other-skill**', '- Lost → suggest **next**']));
-  put('docs/test-bucket/test-skill.md', ''); put('docs/test-bucket/other-skill.md', ''); put('docs/test-bucket/next.md', '');
+  put('skills/test-bucket/catch-up/SKILL.md', skill('catch-up', ['- A → suggest **test-skill**', '- B → suggest **other-skill**']));
+  put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', ['- A → run **other-skill**', '- Lost → suggest **catch-up**']));
+  put('docs/test-bucket/test-skill.md', ''); put('docs/test-bucket/other-skill.md', ''); put('docs/test-bucket/catch-up.md', '');
   const readme = (lane: string) => `## Lanes\n\n- **Route**: ${lane}\n\n<!-- handoffs:start -->\n<!-- handoffs:end -->\n`;
   const sync = () => { const skills = listSkills(root); syncDocs(root, skills, readHandoffs(root, skills).edges, true); };
   put('docs/README.md', readme('test-skill → other-skill'));
   sync();
   assert.deepEqual(validate(root), []);
-  put('docs/README.md', readme('other-skill → next'));
+  put('docs/README.md', readme('other-skill → catch-up'));
   sync();
-  assert.ok(validate(root).some(error => /hop other-skill → next is not a handoff/.test(error)));
+  assert.ok(validate(root).some(error => /hop other-skill → catch-up is not a handoff/.test(error)));
   put('docs/README.md', readme('test-skill → ghost'));
   assert.ok(validate(root).some(error => /unknown skill ghost/.test(error)));
 }));
