@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-150 -150 300 300" fill="none" stroke="#643619" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <radialGradient id="disc" cx="44%" cy="41%" r="61%">
+      <stop stop-color="#ffe7a7"/><stop offset=".72" stop-color="#f2ba6d"/><stop offset="1" stop-color="#bd6c33"/>
+    </radialGradient>
+    <linearGradient id="ray" x2="0" y2="1">
+      <stop stop-color="#fce7a9"/><stop offset="1" stop-color="#d68a42"/>
+    </linearGradient>
+    <pattern id="etch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <path d="M1 0V4" stroke-width=".8"/>
+    </pattern>
+    <g id="rays">
+      <path d="M-8-57 0-146 8-57Z" fill="url(#ray)" stroke-width=".8"/>
+      <path d="M0-131 1-61 6-61Z" fill="url(#etch)"/>
+      <g transform="rotate(15)">
+        <path d="M-8-57Q-10-75 0-88T0-120Q14-103 7-87T8-57Z" fill="url(#ray)"/>
+        <path d="M5-107C16-90-5-85 4-60H0Q-6-73 2-86T5-107Z" fill="url(#etch)"/>
+        <path d="M-12-72-9-92M12-72 16-111M9-88 11-98M-7-104-6-110" stroke="#edb664" stroke-width="1"/>
+      </g>
+    </g>
+    <g id="quadrant"><use xlink:href="#rays"/><use xlink:href="#rays" transform="rotate(30)"/><use xlink:href="#rays" transform="rotate(60)"/></g>
+    <g id="eye">
+      <path d="M7-16Q21-38 45-17Q24-29 7-16Z" fill="#653418"/>
+      <path d="M10-12Q24-28 43-12M12-5Q25-16 40-7Q26 4 12-5Z"/>
+      <path d="M10-5Q23-19 42-7Q25-14 10-5Z" fill="#653418"/>
+      <circle cx="25" cy="-7" r="5" fill="#54321b"/><circle cx="23.5" cy="-8.5" r="1.5" fill="#ffde98" stroke="none"/>
+      <path d="M14-1Q27 7 40-4M22 5Q33 8 39 1M7-13Q12-18 21-19M14 21Q22 17 29 24M16 24Q21 21 25 24" stroke-width="1"/>
+      <path d="M45-17Q42 3 16 11Q51 6 36 36Q53 17 45-17Z" fill="url(#etch)" stroke="none"/>
+      <ellipse cx="32" cy="13" rx="9" ry="7" fill="#c35e31" opacity=".4" stroke="none"/>
+    </g>
+  </defs>
+  <use xlink:href="#quadrant"/><use xlink:href="#quadrant" transform="rotate(90)"/><use xlink:href="#quadrant" transform="rotate(180)"/><use xlink:href="#quadrant" transform="rotate(270)"/>
+  <circle r="64" fill="#eba355"/><circle r="61" stroke-width="3" stroke-dasharray="1 2.2"/><circle r="58" fill="url(#disc)"/>
+  <path d="M-41-38Q-63 16-18 46Q38 67 51-20A55 55 0 1 1-41-38" fill="url(#etch)" stroke="none"/>
+  <use xlink:href="#eye"/><use xlink:href="#eye" transform="scale(-1 1)"/>
+  <path d="M-6-14Q-2-5-7 9Q-16 18-5 16Q0 22 5 16Q16 18 7 10M5-11Q3 0 7 11M-3 13Q0 15 3 13"/>
+  <path d="M8-13Q2-4 7 11Q4 21-5 16Q1 23 5 17L10 15Z" fill="url(#etch)" stroke="none"/>
+  <path d="M-17 27Q-11 29-4 25L0 26 4 25Q11 29 17 27Q0 43-17 27Z" fill="#bf673c"/>
+  <path d="M-14 28Q0 30 14 28M-7 37Q0 40 7 37M-3 21 0 20 3 21"/>
+  <path d="M-24-35Q0-49 24-35M-16-32Q0-40 16-32" stroke-width=".9" opacity=".65"/>
+</svg>

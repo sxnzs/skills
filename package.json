@@ -16,6 +16,7 @@
     "kit": "node scripts/kit.ts",
     "personal": "node scripts/kit.ts --personal",
     "check:blood": "bash skills/engineering/bonsai/examples/blood-smoke.sh",
-    "check": "node --test scripts/check.test.ts skills/design/design/examples/motion.test.mjs && node scripts/check.ts"
+    "site": "node scripts/site.ts",
+    "check": "node --test scripts/check.test.ts scripts/site.test.ts skills/design/design/examples/motion.test.mjs && node scripts/check.ts"
   }
 }

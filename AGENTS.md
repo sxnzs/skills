@@ -23,9 +23,11 @@ conditional Markdown links from `SKILL.md` so a single-skill install works.
 Lanes in `docs/README.md` may only use real handoffs.
 How to write for agents is in `docs/agent-facing.md`.
 
-Adding, renaming or moving a skill touches four places: its folder, its page at
+Adding, renaming or moving a skill touches five places: its folder, its page at
 `docs/<bucket>/<name>.md`, the `skills` array in `.claude-plugin/plugin.json`,
-and the tables in `README.md` and `docs/README.md`. Releasing bumps `version` in
+and the tables in `README.md` and `docs/README.md`. `site/atlas.js` has an
+11-coordinate map cap (`sites`); adding a 12th skill switches the Atlas to list
+view automatically. Releasing bumps `version` in
 `package.json`, `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`
 together, with a `CHANGELOG.md` entry.
 

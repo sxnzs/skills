@@ -18,6 +18,16 @@ function checkPins(root: string, docs: string[]): string[] {
   return errors;
 }
 
+// Decode a flat YAML scalar (unquoted, single-quoted, or JSON double-quoted).
+export function decodeScalar(raw: string): string {
+  if (raw.startsWith('"')) return JSON.parse(raw);
+  if (raw.startsWith("'")) {
+    if (!/^'(?:[^']|'')*'$/.test(raw)) throw new Error('invalid single quote');
+    return raw.slice(1, -1).replace(/''/g, "'");
+  }
+  return raw;
+}
+
 // Supports flat scalar frontmatter and inline Markdown links, not general YAML/Markdown.
 export function validate(root: string): string[] {
   const errors: string[] = [];
@@ -75,11 +85,7 @@ export function validate(root: string): string[] {
         let value = raw;
         if (quoted) {
           try {
-            if (raw.startsWith('"')) value = JSON.parse(raw);
-            else {
-              if (!/^'(?:[^']|'')*'$/.test(raw)) throw new Error('invalid single quote');
-              value = raw.slice(1, -1).replace(/''/g, "'");
-            }
+            value = decodeScalar(raw);
           } catch {
             errors.push(`${name}: malformed scalar for ${key}`);
             continue;
@@ -141,28 +147,34 @@ export function validate(root: string): string[] {
   return errors;
 }
 
-function readJson(root: string, path: string, errors: string[]): any {
+function readJson(root: string, path: string, errors: string[]): unknown {
   if (!existsSync(join(root, path))) return undefined;
   try { return JSON.parse(readFileSync(join(root, path), 'utf8')); }
   catch { errors.push(`${path}: invalid JSON`); return undefined; }
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
 // Plugin manifests are optional; when present they must ship exactly the skills on disk.
 function checkManifests(root: string, skills: { bucket: string, name: string }[]): string[] {
   const errors: string[] = [];
-  const version = readJson(root, 'package.json', errors)?.version;
-  const claude = readJson(root, '.claude-plugin/plugin.json', errors);
-  const codexManifest = readJson(root, '.codex-plugin/plugin.json', errors);
-  if ((claude || codexManifest) && (typeof version !== 'string' || !version))
+  const pkg = asRecord(readJson(root, 'package.json', errors));
+  const version = pkg?.version;
+  const claude = asRecord(readJson(root, '.claude-plugin/plugin.json', errors));
+  const codex = asRecord(readJson(root, '.codex-plugin/plugin.json', errors));
+  if ((claude || codex) && (typeof version !== 'string' || !version))
     errors.push('package.json: version required when plugin manifests exist');
   if (claude) {
     const listed = [...(Array.isArray(claude.skills) ? claude.skills : [])].sort();
     const expected = skills.map(({ bucket, name }) => `./skills/${bucket}/${name}`).sort();
     for (const path of expected) if (!listed.includes(path)) errors.push(`.claude-plugin/plugin.json: missing ${path}`);
-    for (const path of listed) if (!expected.includes(path)) errors.push(`.claude-plugin/plugin.json: unknown ${path}`);
+    for (const path of listed) if (typeof path !== 'string' || !expected.includes(path)) errors.push(`.claude-plugin/plugin.json: unknown ${path}`);
     if (claude.version !== version) errors.push(`.claude-plugin/plugin.json: version ${claude.version} != package.json ${version}`);
   }
-  const codex = codexManifest;
   if (codex) {
     if (codex.skills !== './skills/') errors.push(`.codex-plugin/plugin.json: skills must be "./skills/"`);
     if (codex.version !== version) errors.push(`.codex-plugin/plugin.json: version ${codex.version} != package.json ${version}`);

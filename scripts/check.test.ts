@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validate } from './check.ts';
 import { copyLocalSkills, install } from './kit.ts';
@@ -22,7 +23,7 @@ function fixture(run: (root: string, put: (path: string, text: string) => void) 
 }
 
 test('personal install rejects changed bytes before creating any files', async () => {
-  const root = mkdtempSync('kit-test-');
+  const root = mkdtempSync(join(tmpdir(), 'kit-test-'));
   try {
     const dest = join(root, 'skills');
     const changed = async () => new Response('unexpected revision');
@@ -60,7 +61,7 @@ test('the portable catalog merges PR briefs but credits every personal source', 
 });
 
 test('personal bundle copies the four local skills with references and runnable examples', () => {
-  const root = mkdtempSync('local-test-');
+  const root = mkdtempSync(join(tmpdir(), 'local-test-'));
   try {
     copyLocalSkills(root);
     assert.deepEqual(readdirSync(root).sort(), ['bonsai', 'debug', 'design', 'review']);

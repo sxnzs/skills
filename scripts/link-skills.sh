@@ -20,10 +20,16 @@ else
   [ -d "$HOME/.codex/skills" ] && DESTS+=("$HOME/.codex/skills")
 fi
 
+if command -v bfd >/dev/null 2>&1; then
+  find_skills() { bfd -u --min-depth 3 --max-depth 3 -t f '^SKILL\.md$' -0 "$REPO/skills"; }
+else
+  find_skills() { find "$REPO/skills" -mindepth 3 -maxdepth 3 -name SKILL.md -print0; }
+fi
+
 skills=()
 while IFS= read -r -d '' skill_md; do
   skills+=("$(dirname "$skill_md")")
-done < <(find "$REPO/skills" -mindepth 3 -maxdepth 3 -name SKILL.md -print0 | sort -z)
+done < <(find_skills | sort -z)
 
 for dest in "${DESTS[@]}"; do
   if [ -L "$dest" ]; then

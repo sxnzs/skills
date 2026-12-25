@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skill Atlas — Santiago Sainz</title>
+  <meta name="description" content="Explore Santiago Sainz’s collection of portable agent skills for engineering, design and productivity. Read the files or install a skill from GitHub.">
+  <link rel="icon" href="sun.svg">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Agent index">
+  <link rel="alternate" type="application/json" href=".well-known/skills.json" title="Skill manifest">
+  <link rel="stylesheet" href="atlas.css">
+  <script type="application/json" id="catalog">/* catalog */</script>
+  <script src="atlas.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="star" viewBox="0 0 40 40"><path fill="currentColor" d="M20 0 22 15 33 7 25 18 40 20 25 22 33 33 22 25 20 40 18 25 7 33 15 22 0 20 15 18 7 7 18 15Z"/><circle cx="20" cy="20" r="12" stroke="currentColor" fill="none"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v13h2"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M7 5h15M7 12h15M7 19h15M2 5h1M2 12h1M2 19h1"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+  </svg>
+  <header>
+    <a href="./" class="brand"><svg aria-hidden="true"><use href="#star"/></svg>Skill Atlas</a>
+    <span class="author">Santiago Sainz</span>
+    <nav aria-label="Resources">
+      <a href="skill.md" class="agents">For agents</a>
+      <a href="https://github.com/sxnzs/skills">GitHub <svg class="external"><use href="#arrow"/></svg></a>
+      <button class="outline" id="install-all"><svg viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6"/></svg>Install all</button>
+    </nav>
+  </header>
+  <noscript><h1>Agent skills by Santiago Sainz</h1><ul><!-- links --></ul><a href="skill.md">How to install</a></noscript>
+  <main>
+    <section id="atlas" aria-label="Select a skill">
+      <div class="switch" role="group" aria-label="Browse skills">
+        <button id="map" aria-pressed="true"><svg><use href="#star"/></svg>Map</button>
+        <button id="list-view" aria-pressed="false"><svg><use href="#list"/></svg>List</button>
+      </div>
+      <div class="sky">
+        <canvas aria-hidden="true" width="1500" height="1400"></canvas>
+        <img class="sun" src="sun.svg" alt="">
+        <nav id="stars" aria-label="Skill map"></nav>
+      </div>
+      <div hidden id="index"></div>
+    </section>
+    <article aria-label="Selected skill">
+      <div aria-live="polite" aria-atomic="true">
+        <div class="eyebrow" id="category"></div>
+        <h1 id="name"></h1>
+        <p id="description"></p>
+        <div class="sample">
+          <div class="eyebrow">Try asking <span id="invocation" hidden>· Explicit only</span></div>
+          <blockquote id="prompt"></blockquote>
+        </div>
+      </div>
+      <div class="install-line">
+        <code id="command"></code><button id="copy-one" aria-label="Copy install command" title="Copy install command"><svg><use href="#copy"/></svg></button>
+      </div>
+      <div class="links">
+        <button id="read">Read SKILL.md <svg><use href="#arrow"/></svg></button>
+        <a id="guide">Guide &amp; credits <svg class="external"><use href="#arrow"/></svg></a>
+      </div>
+      <div class="stepper">
+        <button id="previous" aria-label="Previous skill"><svg><use href="#arrow"/></svg></button>
+        <span id="position"></span>
+        <button id="next" aria-label="Next skill"><svg><use href="#arrow"/></svg></button>
+      </div>
+    </article>
+  </main>
+  <footer>
+    <span>Agent skills by <a href="https://github.com/sxnzs">Santiago Sainz</a></span>
+    <span class="keyhint"><kbd>←</kbd> <kbd>→</kbd> Browse skills</span>
+    <nav aria-label="Agent files"><a href="llms.txt">llms.txt</a><a href=".well-known/skills.json">JSON</a><a href="https://github.com/sxnzs/skills/blob/main/LINEAGE.md">Sources</a></nav>
+  </footer>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="bar"><h2 id="dialog-title"></h2><button id="dismiss" aria-label="Close" autofocus><svg><use href="#close"/></svg></button></div>
+    <div id="content"></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

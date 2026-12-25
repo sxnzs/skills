@@ -1,5 +1,8 @@
 # Skills
 
+**Skill Atlas** is the [browsable edition](#skill-atlas) of this repository,
+with raw files, install commands and an index for agents.
+
 Choose one edition to avoid duplicate names:
 
 - **[Portable plugin](#portable-plugin) · 11 skills.** PR briefings live in
@@ -121,6 +124,28 @@ For local plugin development, `scripts/link-skills.sh DIR` links the portable
 skills to a chosen directory. Run `node scripts/graph.ts --write` after
 changing handoffs, then `npm run check`. The checks don't download upstream
 files or measure agent performance. See [behavioral cases](evals/README.md).
+
+## Skill Atlas
+
+Build the static site from a Git checkout (Node 24+, no dependencies):
+
+```sh
+SITE_URL=http://localhost:8000/ npm run site
+python3 -m http.server 8000 --bind 127.0.0.1 --directory artifacts/site
+```
+
+Open [the map](http://localhost:8000/) or [the agent index](http://localhost:8000/llms.txt).
+The build uses the portable catalog above for order and prompts. It
+publishes tracked skill files with their companion files, never the
+personal bundle.
+The agent endpoints are `skill.md`, `llms.txt`, `llms-full.txt` and
+`.well-known/skills.json`. The last lists file sizes and SHA-256 digests.
+
+To publish, choose **GitHub Actions** as the repository's Pages source, then
+run **Publish Skill Atlas** manually from main. For a different host, set
+`SITE_URL` to its public base URL when building. Upload only `artifacts/site/`,
+including `.well-known/`. The bundled Newsreader and DM Sans fonts are from
+Fontsource, with their licenses in [site/fonts](site/fonts/).
 
 ## Sources and licensing
 
