@@ -107,9 +107,16 @@ export function checkLanes(readme: string, edges: Edge[], names: string[]): stri
   if (!start) return ['docs/README.md: missing ## Lanes section'];
   const rest = readme.slice(start.index + start[0].length);
   const body = rest.slice(0, /^## /m.exec(rest)?.index ?? rest.length);
-  const lanes = [...body.matchAll(/^- \*\*([^*]+)\*\*: (.+)$/gm)];
-  if (!lanes.length) errors.push('docs/README.md: ## Lanes has no lanes');
-  for (const [, label, chain] of lanes) {
+  const items = body.split(/^(?=- )/m).filter(item => item.startsWith('- '));
+  if (!items.length) errors.push('docs/README.md: ## Lanes has no lanes');
+  for (const raw of items) {
+    const item = squash(raw.split(/\r?\n\s*\r?\n|\r?\n(?=<!--)/)[0]);
+    const lane = /^- \*\*([^*]+)\*\*: (.+)$/.exec(item);
+    if (!lane) {
+      errors.push(`docs/README.md: lane must read '- **Name**: a → b': ${item}`);
+      continue;
+    }
+    const [, label, chain] = lane;
     const steps = chain.split(' → ').map(step => step.trim());
     for (const step of steps) if (!names.includes(step)) errors.push(`docs/README.md: lane ${label} names unknown skill ${step}`);
     steps.slice(1).forEach((step, i) => {

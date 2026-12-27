@@ -14,21 +14,21 @@ The producer's summary is a starting point for verification, not its conclusion.
   result is tautological; a duplicated algorithm can share the implementation's
   defects and needs independent expected outcomes.
 - Distinguish a demonstrated defect, missing evidence and an unrelated baseline
-  failure. Attribute failures before deciding whether the requested work is done.
-  Note incidental inaccuracies in the report without expanding the acceptance
-  contract or editing the implementation.
+  failure. Attribute failures before deciding whether the requested work is
+  done. Report incidental inaccuracies without expanding the acceptance
+  contract.
 - Find the project's real check commands before running anything: a curated
   tooling note, package scripts, a Makefile or task runner. Prefer them over
   ad-hoc equivalents and never invent one that does not exist.
-- Use the cheapest checks that can settle the claim: tests, lint and types before
-  builds or log inspection. Once the checks that settle a claim pass, do not
-  broaden or repeat them without a new concern. Run checks within existing
+- Use the cheapest checks that can settle the claim: tests, lint and types
+  before builds or log inspection. Once the checks that settle a claim pass, do
+  not broaden or repeat them without a new concern. Run checks within existing
   authorization; deployment and other external writes require authorization for
-  those actions. Seek independent judgment
-  when consequential uncertainty remains; give every reviewer the same request,
-  completion contract and raw artifacts rather than the producer's preferred
-  answer. Weigh a finding raised independently by more than one reviewer above
-  a lone one, and report disagreements instead of averaging them away.
+  those actions. Seek independent judgment when consequential uncertainty
+  remains; give every reviewer the same request, completion contract and raw
+  artifacts rather than the producer's preferred answer. Weigh a finding raised
+  independently by more than one reviewer above a lone one, and report
+  disagreements instead of averaging them away.
 - Do not fix or expand the implementation during verification unless asked.
   Identify the smallest repair or missing check that would resolve a blocker.
 

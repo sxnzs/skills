@@ -23,8 +23,7 @@ Adapt paths to the project. Otherwise use its existing search and parsing tools.
 ## Test the boundary
 
 [Run the optional Bash smoke test](../examples/blood-smoke.sh) with
-`./examples/blood-smoke.sh` (or `bash examples/blood-smoke.sh` if the exec bit
-is unavailable) from this skill's folder. It uses synthetic files in a
+`bash examples/blood-smoke.sh` from this skill's folder. It uses synthetic files in a
 disposable directory. It tests the binaries, not an agent host.
 
 For a host integration, repeat through the actual wrapper. Pass literal
@@ -35,11 +34,10 @@ truncation and diagnostics separate from returned data. A partial result can
 locate a file but can't prove absence. Narrow the scope or partition it into
 known disjoint parts before making a total claim.
 
-Where the host supports allow-listed tool composition, filter at the source.
-Give each result a label and unit. Two consecutive prints of 8 can look like 88.
-For example, run from the root of a Claude-plugin-style repository checkout
-(adapt `skills` and `.claude-plugin/plugin.json` to your own project), with only
-`bgrep` and `bjq` allowed:
+Where the host can compose allow-listed tools, filter at the source. Give each
+result a label and unit. Two consecutive prints of 8 can look like 88. For
+example, in a Blood host with only `bgrep` and `bjq` allowed, compare two
+counts from the root of this plugin's checkout; elsewhere, adapt the paths:
 
 ```text
 fn main() needs { Tools, Output } {

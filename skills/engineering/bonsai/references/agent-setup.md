@@ -22,14 +22,13 @@ a draft.
   done without driving the app. Fix those, not an imagined checklist.
 - Prefer structure over text. A rule an agent keeps being told twice becomes a
   lint rule, a test, a hook or a script; prose is for what cannot be enforced.
-- Keep the instruction file (`AGENTS.md`, `CLAUDE.md`) lean. Read
-  [instruction file](instruction-file.md) for what stays bare, what a linter,
-  formatter or hook already enforces, narrow triggers, conflict precedence and
-  cold-start checks.
+- Keep the instruction file (`AGENTS.md`, `CLAUDE.md`) lean. Read [instruction
+  file](instruction-file.md) before editing one, for what to keep, what to cut
+  and how to trigger the rest.
 - Where agents need to prove behavior the way a user sees it, build a
-  [verification loop](verification-loop.md): launch, doctor, drive,
-  evidence, cleanup, seeded with a feature map. Run it end to end on one
-  feature and leave the run evidence.
+  [verification loop](verification-loop.md): launch, doctor, drive, evidence,
+  cleanup, seeded with a feature map. Run it end to end on one feature and
+  leave the evidence.
 - For destructive-command guards, commit-time checks, or a recurring
   agent-driven improvement loop, read [guardrails](guardrails.md).
 - For slow searches, missing results or CLI integrations, [check the actual
@@ -47,9 +46,9 @@ recurring mistake to a growing list of reminders.
 
 ## Boundaries
 
-Hooks, settings, permissions, CI workflows, global config and external writes
-change what agents may do or run on a schedule; propose the exact change and
-wait for explicit approval, and ask whether it applies to this project or all
-projects. Keep secrets out of every file written. Extend the repo's existing
-conventions instead of adding a parallel system. Setup does not authorize
-committing, pushing or enabling a workflow.
+Hooks, settings, permissions, CI workflows and global config change what agents
+may do or run on a schedule. For these and any external write, propose the
+exact change, ask whether it applies to this project or all projects, and wait
+for explicit approval. Keep secrets out of every file written. Extend the
+repo's existing conventions instead of adding a parallel system. Setup does not
+authorize committing, pushing or enabling a workflow.

@@ -6,9 +6,9 @@ description: Summarize status or brief a reviewer. Use when asked to catch me up
 # Catch-up
 
 For a single PR or branch, use the [reviewer brief](references/pr-brief.md)
-instead of the status format below. Read the range from evidence rather than
-the PR description. Neither mode authorizes edits, a merge or a publish.
-A request to find defects or prove delivery belongs to **review**.
+instead of the status format below. Inspect the actual range, not just the PR
+description. Neither mode authorizes editing, merging or publishing. A request
+to find defects or prove delivery belongs to **review**.
 
 ## Status across workstreams
 
@@ -42,4 +42,5 @@ once the deliverable is final and never continues unasked. A missing skill never
 blocks; do the work inline.
 
 - The reader wants to settle the open choices → suggest **decisions**
-- The finished update surfaces a defect concern or completion question → suggest **review**
+- The update raises a defect concern or completion question → suggest
+  **review**

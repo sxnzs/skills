@@ -10,43 +10,33 @@
 const OPEN = 'open';
 const CLOSED = 'closed';
 
-const DISCLOSURE_FRAMES = Object.freeze({
+const FRAMES = Object.freeze({
   [OPEN]: Object.freeze({ opacity: 1, transform: 'translateY(0px)' }),
   [CLOSED]: Object.freeze({ opacity: 0, transform: 'translateY(-8px)' }),
 });
 
-function frameFor(state) {
-  return { ...DISCLOSURE_FRAMES[state] };
-}
-
-function normalizeDisclosureState(value) {
-  return value === OPEN || value === true ? OPEN : CLOSED;
-}
-
-function isAbortError(error) {
-  return Boolean(error && (error.name === 'AbortError' || error.code === 20));
-}
+const toState = (value) => (value === OPEN || value === true ? OPEN : CLOSED);
 
 /**
  * Coordinate imperative animation with the state that requested it.
  *
- * The controller separates committed `logical` state from the latest requested
- * `target`, using a monotonic token to reject stale completions. In reduced
- * motion, state commits synchronously without calling `play`.
+ * `logical` is the committed state and `target` the latest requested one. In
+ * reduced motion, requests commit synchronously without calling `play`.
+ * Callback errors go to `onError` and never interrupt a state change.
  *
+ * @typedef {{opacity: number, transform: string}} Frame
  * @param {object} [options]
- * @param {'open'|'closed'|boolean} [options.initial='closed'] Initial state; `'open'` or `true` open the disclosure.
- * @param {boolean} [options.reducedMotion=false] Commit state changes without playback when true.
- * @param {number} [options.duration=180] Duration passed to `play`.
- * @param {() => ({opacity: number, transform: string}|null)} [options.capture] Read the presented frame before interrupting playback. Returning `null` or throwing falls back to the committed frame.
- * @param {(change: {state: string, target: string, presentation: {opacity: number, transform: string}, visible: boolean, reason: string}) => void} [options.apply] Apply a visual frame. `reason` identifies the cause, such as initial, stable, interrupt, start, finish, abort, error, play-error, reduced-motion, or a request reason.
- * @param {(options: {from: {opacity: number, transform: string}, to: {opacity: number, transform: string}, duration: number, state: string, token: number, reason: string}) => ({finished?: Promise<unknown>, cancel?: () => void})} [options.play] Start an animation and return a Web Animation-like handle. Tests can supply a deterministic fake with the same shape.
- * @param {(state: string, info: {reason: string, token: number}) => void} [options.onStateChange] Called after a request commits `logical`.
- * @param {(info: {state: string, token: number, from: {opacity: number, transform: string}, to: {opacity: number, transform: string}}) => void} [options.onMotionStart] Called when playback starts; `token` matches the later end or cancel event.
- * @param {(info: {state: string, token: number}) => void} [options.onMotionEnd] Called when an animation finishes and commits its target.
- * @param {(info: {state: string, target: string, token: number, reason: string}) => void} [options.onMotionCancel] Called once when a started animation is interrupted, reduced-motion committed, failed, or destroyed. `token` matches the corresponding `onMotionStart`.
- * @param {(error: unknown, info: {phase: string, token?: number, state?: string, reason?: string}) => void} [options.onError] Receives capture, cancel, play, callback, and finish errors.
- * @returns {{getState: () => {logical: string, target: string, animating: boolean, token: number, reducedMotion: boolean, destroyed: boolean}, setOpen: (next: string|boolean, reason?: string) => object, setReducedMotion: (value: boolean) => object, destroy: () => void}}
+ * @param {'open'|'closed'|boolean} [options.initial='closed']
+ * @param {boolean} [options.reducedMotion=false]
+ * @param {number} [options.duration=180] Passed through to `play`.
+ * @param {() => (Frame|null)} [options.capture] Read the presented frame before an interruption. `null` or a throw falls back to the committed frame.
+ * @param {(change: {state: string, target: string, presentation: Frame, visible: boolean, reason: string}) => void} [options.apply] Render a frame. `reason` is initial, stable, start, finish, abort, error, play-error, reduced-motion or the reason given to `setOpen`.
+ * @param {(motion: {from: Frame, to: Frame, duration: number, state: string, token: number, reason: string}) => {finished?: Promise<unknown>, cancel?: () => void}} [options.play] Start playback and return a Web Animation or a fake with the same shape.
+ * @param {(state: string, info: {reason: string, token: number}) => void} [options.onStateChange] A request committed `logical`.
+ * @param {(info: {state: string, token: number, from: Frame, to: Frame}) => void} [options.onMotionStart] Playback started. Exactly one end or cancel with the same `token` follows.
+ * @param {(info: {state: string, token: number}) => void} [options.onMotionEnd] Playback finished and committed.
+ * @param {(info: {state: string, target: string, token: number, reason: string}) => void} [options.onMotionCancel] Playback stopped early. `reason` is interrupt, reduced-motion, abort, error or destroy.
+ * @param {(error: unknown, info: {phase: string, token?: number, state?: string, reason?: string}) => void} [options.onError]
  */
 export function createDisclosureController({
   initial = CLOSED,
@@ -54,14 +44,14 @@ export function createDisclosureController({
   duration = 180,
   capture = () => null,
   apply = () => {},
-  play = () => ({ finished: Promise.resolve(), cancel() {} }),
+  play = () => ({}),
   onStateChange = () => {},
   onMotionStart = () => {},
   onMotionEnd = () => {},
   onMotionCancel = () => {},
   onError = () => {},
 } = {}) {
-  let logical = normalizeDisclosureState(initial);
+  let logical = toState(initial);
   let target = logical;
   let serial = 0;
   let active = null;
@@ -72,236 +62,169 @@ export function createDisclosureController({
     try {
       onError(error, info);
     } catch {
-      // Error reporting must never break the controller state machine.
+      // Error reporting must never break the state machine.
     }
   };
 
-  const safeInvoke = (callback, args, info) => {
+  const safeInvoke = (info, callback, ...args) => {
     try {
       return callback(...args);
     } catch (error) {
       reportError(error, info);
-      return undefined;
     }
   };
 
-  const emitApply = (change) => {
-    safeInvoke(apply, [change], { phase: 'apply', reason: change.reason });
-  };
-
-  const stableApply = (state, reason) => {
-    emitApply({
-      state,
-      target: state,
-      presentation: frameFor(state),
-      visible: state === OPEN,
-      reason,
+  const present = (reason, presentation = FRAMES[logical], visible = logical === OPEN) => {
+    safeInvoke({ phase: 'apply', reason }, apply, {
+      state: logical, target, presentation, visible, reason,
     });
   };
 
-  stableApply(logical, 'initial');
-
-  const safeCapture = () => {
-    try {
-      const value = capture();
-      return value && typeof value === 'object' ? { ...value } : null;
-    } catch (error) {
-      reportError(error, { phase: 'capture' });
-      return null;
+  const commit = (next, reason, token) => {
+    logical = next;
+    present(reason);
+    if (!destroyed && serial === token) {
+      safeInvoke({ phase: 'state-change', token }, onStateChange, next, { reason, token });
     }
   };
 
-  const cancelRecord = (record, reason) => {
-    try {
-      record?.animation?.cancel?.();
-    } catch (error) {
-      // Cancellation errors are not allowed to turn a newer request stale.
-      reportError(error, { phase: 'cancel', token: record?.token });
-    }
-    if (record) {
-      safeInvoke(onMotionCancel, [{
-        state: logical,
-        target,
-        token: record.token,
-        reason,
-      }], { phase: 'motion-cancel', token: record.token, reason });
-    }
+  const notifyCancel = (token, reason, requested = target) => {
+    safeInvoke({ phase: 'motion-cancel', token, reason }, onMotionCancel, {
+      state: logical, target: requested, token, reason,
+    });
   };
 
-  const stateSnapshot = () => ({
+  const cancelActive = (reason) => {
+    if (!active) return;
+    const { animation, token } = active;
+    active = null;
+    safeInvoke({ phase: 'cancel', token }, () => animation?.cancel?.());
+    notifyCancel(token, reason);
+  };
+
+  const getState = () => ({
     logical,
     target,
-    animating: Boolean(active),
+    animating: active !== null,
     token: serial,
     reducedMotion: reduce,
     destroyed,
   });
 
   function setOpen(nextValue, reason = 'request') {
-    if (destroyed) return stateSnapshot();
+    if (destroyed) return getState();
 
-    const next = normalizeDisclosureState(nextValue);
+    const next = toState(nextValue);
     const token = ++serial;
     target = next;
 
-    // Capture the presentation value before canceling. A stale finished
-    // callback is still allowed to run later, but it cannot own this token.
-    const interrupted = Boolean(active);
-    let from = active ? safeCapture() : null;
-    if (active) {
-      const previous = active;
-      active = null;
-      const cancelReason = reason === 'reduced-motion-change'
-        ? 'reduced-motion'
-        : 'interrupt';
-      cancelRecord(previous, cancelReason);
+    // Capture before canceling, which discards the presented frame.
+    const previous = active;
+    const interrupted = previous !== null;
+    const captured = interrupted ? safeInvoke({ phase: 'capture' }, capture) : null;
+    // A capture callback may have issued a newer request or destroyed the controller.
+    if (destroyed || serial !== token) return getState();
+    // Only cancel the playback this request actually observed.
+    if (active === previous) {
+      cancelActive(reduce ? 'reduced-motion' : 'interrupt');
     }
+    // onMotionCancel may have made a newer request, which now owns the surface.
+    if (destroyed || serial !== token) return getState();
 
     // Reversing toward the committed state still needs playback from the
-    // captured presentation. Only an already resting surface can skip it.
+    // captured frame. Only an already resting surface can skip it.
     if (next === logical && !interrupted) {
-      stableApply(logical, reason === 'request' ? 'stable' : reason);
-      return stateSnapshot();
+      present(reason === 'request' ? 'stable' : reason);
+      return getState();
     }
 
     if (reduce) {
-      if (interrupted) {
-        // Reduced-motion commits skip playback, so establish the captured
-        // interruption frame before synchronously committing the target.
-        emitApply({
-          state: logical,
-          target: next,
-          presentation: from ?? frameFor(logical),
-          visible: true,
-          reason: 'interrupt',
-        });
-      }
-      logical = next;
-      stableApply(logical, 'reduced-motion');
-      safeInvoke(onStateChange, [logical, { reason: 'reduced-motion', token }], {
-        phase: 'state-change',
-        token,
-      });
-      return stateSnapshot();
+      commit(next, 'reduced-motion', token);
+      return getState();
     }
 
-    const start = from ?? frameFor(logical);
-    // Make an opening surface available before playback starts, and keep a
-    // closing surface visible until its latest request actually commits. This
-    // also establishes the captured frame after an interruption, without a
-    // duplicate interrupt apply on the playback path.
-    emitApply({
-      state: logical,
-      target: next,
-      presentation: start,
-      visible: true,
-      reason: 'start',
-    });
+    const from = captured ?? FRAMES[logical];
+    const to = FRAMES[next];
+    // Show an opening surface before playback starts, and keep a closing one
+    // visible until its request commits.
+    present('start', from, true);
+    if (destroyed || serial !== token) return getState();
+    // apply or onError may have enabled reduced motion during the start frame.
+    if (reduce) {
+      commit(next, 'reduced-motion', token);
+      return getState();
+    }
     let animation;
     try {
-      animation = play({
-        from: start,
-        to: frameFor(next),
-        duration,
-        state: next,
-        token,
-        reason,
-      });
+      animation = play({ from, to, duration, state: next, token, reason });
     } catch (error) {
-      target = logical;
-      stableApply(logical, 'play-error');
+      if (!destroyed && serial === token) {
+        target = logical;
+        present('play-error');
+      }
       reportError(error, { phase: 'play', token, state: next });
-      return stateSnapshot();
+      return getState();
     }
 
-    const record = { animation, token, target: next };
+    // play may have re-entered the controller, been destroyed, or reduced
+    // motion may have been enabled while it ran.
+    if (destroyed || serial !== token || reduce) {
+      safeInvoke({ phase: 'cancel', token }, () => animation?.cancel?.());
+      if (!destroyed && serial === token && reduce) {
+        commit(next, 'reduced-motion', token);
+      }
+      return getState();
+    }
+
+    const record = { animation, token };
     active = record;
 
-    Promise.resolve(animation?.finished ?? Promise.resolve()).then(
+    // A finished promise can already be queued when a newer request takes over,
+    // so it settles only while its own record is still active.
+    const release = () => {
+      if (destroyed || serial !== token || active !== record) return false;
+      active = null;
+      return true;
+    };
+
+    Promise.resolve(animation?.finished).then(
       () => {
-        // Both checks matter: a promise can already be queued while another
-        // request has replaced the active record.
-        if (
-          destroyed ||
-          serial !== token ||
-          active !== record ||
-          record.target !== target
-        ) {
-          return;
-        }
-        active = null;
-        logical = next;
-        stableApply(logical, 'finish');
-        safeInvoke(onStateChange, [logical, { reason: 'finish', token }], {
-          phase: 'state-change',
-          token,
-        });
-        safeInvoke(onMotionEnd, [{ state: logical, token }], {
-          phase: 'motion-end',
-          token,
-        });
+        if (!release()) return;
+        commit(next, 'finish', token);
+        safeInvoke({ phase: 'motion-end', token }, onMotionEnd, { state: next, token });
       },
       (error) => {
-        if (
-          destroyed ||
-          serial !== token ||
-          active !== record ||
-          record.target !== target
-        ) {
-          return;
-        }
-        active = null;
-        const abort = isAbortError(error);
-        const errorReason = abort ? 'abort' : 'error';
-        safeInvoke(onMotionCancel, [{
-          state: logical,
-          target,
-          token,
-          reason: errorReason,
-        }], { phase: 'motion-cancel', token, reason: errorReason });
+        if (!release()) return;
+        const failure = error?.name === 'AbortError' ? 'abort' : 'error';
         target = logical;
-        stableApply(logical, errorReason);
-        if (!abort) {
-          reportError(error, { phase: 'finish', token, state: next });
-        }
+        present(failure);
+        if (failure === 'error') reportError(error, { phase: 'finish', token, state: next });
+        notifyCancel(token, failure, next);
       },
     );
 
-    safeInvoke(onMotionStart, [{
-      state: next,
-      token,
-      from: start,
-      to: frameFor(next),
-    }], { phase: 'motion-start', token });
-
-    return stateSnapshot();
+    safeInvoke({ phase: 'motion-start', token }, onMotionStart, { state: next, token, from, to });
+    return getState();
   }
 
   function setReducedMotion(value) {
     reduce = Boolean(value);
-    if (reduce && active) {
-      // Commit the latest requested state without waiting for an animation end
-      // event. setOpen performs the same ownership check as a normal request.
-      setOpen(target, 'reduced-motion-change');
-    }
-    return stateSnapshot();
+    // Commit the in-flight request now instead of waiting for its playback.
+    if (reduce && active) setOpen(target);
+    return getState();
   }
 
   function destroy() {
     if (destroyed) return;
     destroyed = true;
     serial += 1;
-    const record = active;
-    active = null;
-    cancelRecord(record, 'destroy');
+    target = logical;
+    cancelActive('destroy');
+    present('destroy');
   }
 
-  return {
-    getState: stateSnapshot,
-    setOpen,
-    setReducedMotion,
-    destroy,
-  };
+  present('initial');
+  return { getState, setOpen, setReducedMotion, destroy };
 }
 
 /**
@@ -324,84 +247,69 @@ export class VelocityTracker {
     this.samples = [];
   }
 
+  /** Returns false, recording nothing, unless every value is finite and time advances. */
   sample(x, y, timeMs) {
-    if (timeMs === undefined) {
-      timeMs = y;
-      y = 0;
-    }
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(timeMs)) {
-      return false;
-    }
-    const last = this.samples[this.samples.length - 1];
+    if (![x, y, timeMs].every(Number.isFinite)) return false;
+    const last = this.samples.at(-1);
     if (last && timeMs <= last.timeMs) return false;
-    if (last && timeMs - last.timeMs >= this.pauseMs) {
-      this.samples = [];
-    }
+    if (last && timeMs - last.timeMs >= this.pauseMs) this.reset();
     this.samples.push({ x, y, timeMs });
     if (this.samples.length > this.maxSamples) this.samples.shift();
     return true;
   }
 
   velocity() {
-    const last = this.samples[this.samples.length - 1];
+    const sampleCount = this.samples.length;
+    if (sampleCount < 2) return { x: 0, y: 0, unit: 'px/s', sampleCount };
     const first = this.samples[0];
-    if (!first || !last || first === last) {
-      return { x: 0, y: 0, unit: 'px/s', sampleCount: this.samples.length };
-    }
+    const last = this.samples.at(-1);
     const seconds = (last.timeMs - first.timeMs) / 1000;
-    if (!(seconds > 0)) {
-      return { x: 0, y: 0, unit: 'px/s', sampleCount: this.samples.length };
-    }
     return {
       x: (last.x - first.x) / seconds,
       y: (last.y - first.y) / seconds,
       unit: 'px/s',
-      sampleCount: this.samples.length,
+      sampleCount,
     };
   }
 }
 
-function finiteOr(value, fallback) {
-  return Number.isFinite(value) ? value : fallback;
+const finiteOr = (value, fallback) => (Number.isFinite(value) ? value : fallback);
+
+/** Accept finite numbers and numeric strings; anything else, including '' and null, is NaN. */
+function toFinite(value) {
+  const numeric = typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+  return numeric ? finiteOr(Number(value), NaN) : NaN;
 }
 
-function finiteNumber(value) {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
+function parsePoints(raw) {
+  const points = [...new Set(raw.map(toFinite))]
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  if (points.length === 0) throw new RangeError('snapPoints must contain a number');
+  return points;
 }
 
 /**
  * Manage a one-dimensional draggable control with snap points.
  *
- * Pointer callbacks use local pixels and event timestamps in milliseconds.
- * `animateTo` receives release velocity in the same explicit `px/s` unit as
- * `VelocityTracker`. Keyboard actions use the exact same snap/commit path.
+ * Positions are pixels, timestamps are milliseconds and velocity is `px/s`.
+ * Release and keyboard actions share one commit path. `committed` is always a
+ * snap point; `position` follows the pointer during a drag.
  *
- * Snap points and `initial` accept finite numbers or numeric strings; `null`,
- * booleans, empty/whitespace strings, and non-finite values are rejected.
- *
+ * @typedef {{from: number, to: number, velocity: {x: number, y: number, unit: 'px/s', sampleCount: number}, reason: 'release'|'keyboard', key?: string}} Commit
  * @param {object} [options]
- * @param {Array<number|string>} [options.snapPoints=[0, 1]] Snap positions; at least one valid finite value is required.
- * @param {number|string} [options.initial=snapPoints[0]] Starting position, snapped to the nearest point; invalid input falls back to the first snap point.
- * @param {number} [options.pauseMs=120] Sample gap in milliseconds that resets velocity tracking.
- * @param {number} [options.projectionMs=140] Milliseconds of velocity projected after release before choosing a snap point.
- * @param {(position: number, info: {reason: string}) => void} [options.setPosition] Apply a position update. `reason` is initial, drag, release, cancel, keyboard, resize, or a pointer-cancel reason.
- * @param {(motion: {from: number, to: number, velocity: {x: number, y: number, unit: 'px/s', sampleCount: number}, reason: string, key?: string}) => void} [options.animateTo] Animate to a committed snap target after release or keyboard navigation.
- * @param {(info: {position: number}) => void} [options.stopMotion] Stop active host motion; `position` is the latest presented position when readable.
- * @param {() => (number|null)} [options.readPosition] Read the currently presented pixel position, or return `null` when unavailable.
- * @param {(pointerId: number) => void} [options.capturePointer] Capture pointer input when a drag starts.
- * @param {(pointerId: number) => void} [options.releasePointer] Release pointer input once when a drag ends.
- * @param {(commit: {from: number, to: number, velocity: object, reason: string, key?: string}) => void} [options.onCommit] Called after a release or keyboard action commits a snap target and calls `animateTo`.
- * @param {(cancel: {from: number, to: number, reason: string}) => void} [options.onCancel] Called when an active drag is cancelled and the committed snap is restored.
- * @returns {{getState: () => {position: number, committed: number, pointerId: (number|null), snapPoints: number[], destroyed: boolean}, pointerDown: (args?: {pointerId: number, position?: number, timeMs?: number, grabOffset?: number}) => boolean, pointerMove: (args?: {pointerId: number, position?: number, timeMs?: number}) => boolean, pointerUp: (args?: {pointerId: number, position?: number, timeMs?: number}) => {handled: boolean, from?: number, to?: number, velocity?: object, reason?: string}, pointerCancel: (args?: {pointerId: number, reason?: string}) => boolean, lostPointerCapture: (args?: {pointerId: number}) => boolean, key: (keyValue: string) => boolean, setSnapPoints: (nextSnapPoints: Array<number|string>) => void, destroy: () => void}}
- *
- * `setSnapPoints` re-parses the points while preserving the committed
- * position's fractional placement between the old minimum and maximum, then
- * updates the displayed position with reason `resize` unless a drag is active.
+ * @param {Array<number|string>} [options.snapPoints=[0, 1]] Finite numbers or numeric strings; other entries are dropped and at least one must remain.
+ * @param {number|string} [options.initial] Snapped to the nearest point; invalid input uses the lowest.
+ * @param {number} [options.pauseMs=120] Sample gap that resets velocity.
+ * @param {number} [options.projectionMs=140] How far ahead release velocity is projected when choosing a snap point.
+ * @param {(position: number, info: {reason: string}) => void} [options.setPosition] Render a position without animation. `reason` is initial, drag, resize or a cancel reason.
+ * @param {(commit: Commit) => void} [options.animateTo] Animate to a newly committed snap point.
+ * @param {(info: {position: number}) => void} [options.stopMotion] Stop host motion and hold `position`.
+ * @param {() => (number|null)} [options.readPosition] Read the presented position, or `null` when unavailable.
+ * @param {(pointerId: number) => void} [options.capturePointer]
+ * @param {(pointerId: number) => void} [options.releasePointer] Called once per drag.
+ * @param {(commit: Commit) => void} [options.onCommit]
+ * @param {(cancel: {from: number, to: number, reason: string}) => void} [options.onCancel] A drag was cancelled and the committed snap restored.
  */
 export function createSnapController({
   snapPoints = [0, 1],
@@ -417,160 +325,156 @@ export function createSnapController({
   onCommit = () => {},
   onCancel = () => {},
 } = {}) {
-  const parsePoints = (raw) => {
-    const parsed = [...new Set(
-      raw.map(finiteNumber).filter((value) => value !== null),
-    )].sort((a, b) => a - b);
-    if (parsed.length === 0) throw new RangeError('snapPoints must contain a number');
-    return parsed;
-  };
   let points = parsePoints(snapPoints);
-  let min = points[0];
-  let max = points[points.length - 1];
+  const min = () => points[0];
+  const max = () => points.at(-1);
+  const clamp = (value) => Math.min(max(), Math.max(min(), value));
   const nearest = (value) => points.reduce((best, point) => (
     Math.abs(point - value) < Math.abs(best - value) ? point : best
-  ), points[0]);
-  const clamp = (value) => Math.min(max, Math.max(min, value));
+  ));
 
-  let position = nearest(finiteNumber(initial) ?? min);
-  let committed = position;
+  let committed = nearest(finiteOr(toFinite(initial), min()));
+  let committedFraction = (max() - min()) > 0 ? (committed - min()) / (max() - min()) : 0;
+  let position = committed;
   let pointer = null;
   let destroyed = false;
   const tracker = new VelocityTracker({ pauseMs });
 
-  setPosition(position, { reason: 'initial' });
-
-  function readPresented() {
-    try {
-      const value = readPosition();
-      return Number.isFinite(value) ? clamp(value) : null;
-    } catch {
-      return null;
-    }
-  }
+  // Arrows step from the committed point, not the presented position, so
+  // repeated presses advance even while an earlier step is still animating.
+  const next = () => points.find((point) => point > committed) ?? max();
+  const previous = () => points.findLast((point) => point < committed) ?? min();
+  const keyTargets = new Map([
+    ['ArrowRight', next],
+    ['ArrowUp', next],
+    ['ArrowLeft', previous],
+    ['ArrowDown', previous],
+    ['Home', min],
+    ['End', max],
+  ]);
 
   function stopCurrentMotion() {
-    const presented = readPresented();
-    if (presented !== null) position = presented;
+    try {
+      position = clamp(finiteOr(readPosition(), position));
+    } catch {
+      // Keep the last known position when the host cannot be read.
+    }
     stopMotion({ position });
   }
 
-  function cleanupPointer(id) {
-    if (!pointer || pointer.id !== id) return false;
-    pointer = null;
-    tracker.reset();
+  function endDrag(drag = pointer) {
+    if (!drag) return;
+    if (pointer === drag) pointer = null;
     try {
-      releasePointer(id);
+      releasePointer(drag.id);
     } catch {
-      // The browser may have released capture already. Logical cleanup still
-      // must happen exactly once and cancellation should reach its caller.
+      // The browser may have released capture already.
+    }
+  }
+
+  function commitTo(to, details) {
+    const commit = { from: position, to, ...details };
+    committed = to;
+    const span = max() - min();
+    if (span > 0) committedFraction = (committed - min()) / span;
+    position = to;
+    animateTo(commit);
+    onCommit(commit);
+    return commit;
+  }
+
+  function pointerDown({ pointerId, position: local, timeMs, grabOffset } = {}) {
+    if (destroyed || pointerId === undefined || pointer !== null) return false;
+    stopCurrentMotion();
+    if (destroyed || pointer !== null) return false;
+    const start = finiteOr(local, position);
+    const drag = { id: pointerId, offset: finiteOr(grabOffset, start - position) };
+    pointer = drag;
+    tracker.reset();
+    tracker.sample(start, 0, timeMs);
+    try {
+      capturePointer(pointerId);
+    } catch (error) {
+      if (pointer === drag) pointer = null;
+      tracker.reset();
+      throw error;
     }
     return true;
   }
 
-  function pointerDown({ pointerId, position: pointerPosition, timeMs, grabOffset } = {}) {
-    if (destroyed || pointerId === undefined) return false;
-    if (pointer) pointerCancel({ pointerId: pointer.id, reason: 'replaced' });
-    stopCurrentMotion();
-    const local = finiteOr(pointerPosition, position);
-    const offset = finiteOr(grabOffset, local - position);
-    pointer = { id: pointerId, offset };
-    tracker.reset();
-    tracker.sample(local, 0, finiteOr(timeMs, 0));
-    capturePointer(pointerId);
-    return true;
-  }
-
-  function pointerMove({ pointerId, position: pointerPosition, timeMs } = {}) {
-    if (destroyed || !pointer || pointer.id !== pointerId) return false;
-    const local = finiteOr(pointerPosition, position + pointer.offset);
-    tracker.sample(local, 0, finiteOr(timeMs, 0));
-    position = clamp(local - pointer.offset);
+  function pointerMove({ pointerId, position: local, timeMs } = {}) {
+    if (pointer === null || pointer.id !== pointerId) return false;
+    const current = finiteOr(local, position + pointer.offset);
+    tracker.sample(current, 0, timeMs);
+    position = clamp(current - pointer.offset);
     setPosition(position, { reason: 'drag' });
     return true;
   }
 
-  function finishPointer({ pointerId, position: pointerPosition, timeMs, reason = 'release' } = {}) {
-    if (!pointer || pointer.id !== pointerId) return { handled: false };
-    pointerMove({ pointerId, position: pointerPosition, timeMs });
-    const from = position;
+  function pointerUp(event = {}) {
+    const drag = pointer;
+    if (!pointerMove(event)) return { handled: false };
+    if (destroyed || pointer !== drag) return { handled: false };
     const velocity = tracker.velocity();
-    const projected = clamp(from + velocity.x * (projectionMs / 1000));
-    const to = nearest(projected);
-    cleanupPointer(pointerId);
-    committed = to;
-    position = to;
-    animateTo({ from, to, velocity, reason });
-    onCommit({ from, to, velocity, reason });
-    return { handled: true, from, to, velocity, reason };
-  }
-
-  function pointerUp(args = {}) {
-    return finishPointer({ ...args, reason: 'release' });
+    endDrag(drag);
+    const to = nearest(clamp(position + velocity.x * (projectionMs / 1000)));
+    return { handled: true, ...commitTo(to, { velocity, reason: 'release' }) };
   }
 
   function pointerCancel({ pointerId, reason = 'cancel' } = {}) {
-    if (destroyed || !pointer || pointer.id !== pointerId) return false;
+    if (destroyed || pointer === null || pointer.id !== pointerId) return false;
+    const drag = pointer;
     const from = position;
-    cleanupPointer(pointerId);
+    endDrag(drag);
+    if (destroyed) return true;
     position = committed;
     setPosition(position, { reason });
     onCancel({ from, to: committed, reason });
     return true;
   }
 
-  function key(keyValue) {
-    if (destroyed) return false;
-    if (
-      keyValue !== 'Home' &&
-      keyValue !== 'End' &&
-      keyValue !== 'ArrowLeft' &&
-      keyValue !== 'ArrowRight'
-    ) {
-      return false;
-    }
+  /** Returns whether the key was handled. */
+  function key(name) {
+    const findTarget = keyTargets.get(name);
+    if (destroyed || !findTarget) return false;
     if (pointer) pointerCancel({ pointerId: pointer.id, reason: 'keyboard' });
+    if (destroyed) return true;
     stopCurrentMotion();
-    const current = position;
-    let to;
-    if (keyValue === 'Home') to = min;
-    else if (keyValue === 'End') to = max;
-    else if (keyValue === 'ArrowLeft') {
-      to = [...points].reverse().find((point) => point < current - 0.0001) ?? min;
-    } else {
-      to = points.find((point) => point > current + 0.0001) ?? max;
-    }
-    const from = current;
-    const velocity = { x: 0, y: 0, unit: 'px/s', sampleCount: 0 };
-    committed = to;
-    position = to;
-    animateTo({ from, to, velocity, reason: 'keyboard', key: keyValue });
-    onCommit({ from, to, velocity, reason: 'keyboard', key: keyValue });
+    if (destroyed) return true;
+    commitTo(findTarget(), {
+      velocity: { x: 0, y: 0, unit: 'px/s', sampleCount: 0 },
+      reason: 'keyboard',
+      key: name,
+    });
     return true;
   }
 
+  /** Replace the points, keeping the committed position's fraction of the range. */
   function setSnapPoints(nextSnapPoints) {
     if (destroyed) return;
-    const oldSpan = max - min;
-    const fraction = oldSpan > 0 ? (committed - min) / oldSpan : 0;
     points = parsePoints(nextSnapPoints);
-    min = points[0];
-    max = points[points.length - 1];
-    committed = nearest(min + fraction * (max - min));
+    committed = nearest(min() + committedFraction * (max() - min()));
     if (!pointer) {
       position = committed;
+      setPosition(position, { reason: 'resize' });
+      return;
+    }
+    const clamped = clamp(position);
+    if (clamped !== position) {
+      pointer.offset += position - clamped;
+      position = clamped;
       setPosition(position, { reason: 'resize' });
     }
   }
 
   function destroy() {
     if (destroyed) return;
-    if (pointer) cleanupPointer(pointer.id);
-    stopCurrentMotion();
     destroyed = true;
-    tracker.reset();
+    if (pointer) endDrag();
+    stopCurrentMotion();
   }
 
+  setPosition(position, { reason: 'initial' });
   return {
     getState: () => ({
       position,
@@ -583,213 +487,129 @@ export function createSnapController({
     pointerMove,
     pointerUp,
     pointerCancel,
-    lostPointerCapture: (args = {}) => pointerCancel({ ...args, reason: 'lost-capture' }),
+    lostPointerCapture: ({ pointerId } = {}) => pointerCancel({ pointerId, reason: 'lost-capture' }),
     key,
     setSnapPoints,
     destroy,
   };
 }
 
-function capturePanelFrame(element, view = globalThis) {
-  const computed = view.getComputedStyle(element);
-  const opacity = Number.parseFloat(computed.opacity);
-  return {
-    opacity: Number.isFinite(opacity) ? opacity : 1,
-    transform: computed.transform === 'none' ? 'translateY(0px)' : computed.transform,
-  };
-}
-
-function readTranslateX(element, view = globalThis) {
-  const transform = view.getComputedStyle(element).transform;
-  if (!transform || transform === 'none') return 0;
-  if (transform.startsWith('matrix3d(')) {
-    const values = transform.slice(9, -1).split(',').map(Number);
-    return Number.isFinite(values[12]) ? values[12] : 0;
-  }
-  const match = transform.match(/^matrix\([^,]+,\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*([^,]+),/);
-  return match ? Number.parseFloat(match[1]) || 0 : 0;
-}
-
-/** Start the browser demo when this module is loaded by index.html. */
-export function startDemo(documentLike = globalThis.document) {
-  if (!documentLike) return null;
-  const view = documentLike.defaultView ?? globalThis;
-  const panel = documentLike.querySelector('[data-details]');
-  const toggle = documentLike.querySelector('[data-toggle]');
-  const track = documentLike.querySelector('[data-track]');
-  const thumb = documentLike.querySelector('[data-thumb]');
-  const status = documentLike.querySelector('[data-status]');
+/** Wire both controllers to index.html. Returns null when its elements are absent. */
+export function startDemo(document = globalThis.document) {
+  const view = document?.defaultView;
+  if (!view) return null;
+  const [panel, toggle, track, thumb, status] = ['details', 'toggle', 'track', 'thumb', 'status']
+    .map((name) => document.querySelector(`[data-${name}]`));
   if (!panel || !toggle || !track || !thumb || !status) return null;
+  // Restarting on the same view tears down the previous demo first.
+  if (typeof view.motionDemo?.destroy === 'function') view.motionDemo.destroy();
 
-  const motionQuery = view.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let reduced = Boolean(motionQuery?.matches);
-  let panelAnimation = null;
-  let dragAnimation = null;
-
+  const easing = 'cubic-bezier(.2,.8,.2,1)';
+  const motionQuery = view.matchMedia('(prefers-reduced-motion: reduce)');
+  const listeners = new AbortController();
+  const listen = (target, type, listener) => {
+    target.addEventListener(type, listener, { signal: listeners.signal });
+  };
   const setStatus = (text) => {
-    status.textContent = text;
+    status.textContent = `${text}; reduced motion: ${motionQuery.matches ? 'on' : 'off'}`;
   };
 
+  // Neither animation fills forwards: a finished effect that keeps filling
+  // overrides every later inline style, including reduced-motion commits.
   const disclosure = createDisclosureController({
-    initial: CLOSED,
-    reducedMotion: reduced,
-    capture: () => capturePanelFrame(panel, view),
+    reducedMotion: motionQuery.matches,
+    capture: () => {
+      const { opacity, transform } = view.getComputedStyle(panel);
+      return { opacity: Number(opacity), transform };
+    },
     apply: ({ presentation, target, visible, reason }) => {
       panel.hidden = !visible;
       panel.style.opacity = String(presentation.opacity);
       panel.style.transform = presentation.transform;
       toggle.setAttribute('aria-expanded', String(target === OPEN));
-      setStatus(`details: ${target}; reduced motion: ${reduced ? 'on' : 'off'} (${reason})`);
+      setStatus(`details: ${target} (${reason})`);
     },
-    play: ({ from, to, duration }) => {
-      panelAnimation?.cancel();
-      panelAnimation = panel.animate([from, to], {
-        duration,
-        easing: 'cubic-bezier(.2,.8,.2,1)',
-        fill: 'forwards',
-      });
-      return panelAnimation;
-    },
+    play: ({ from, to, duration }) => panel.animate([from, to], { duration, easing }),
+  });
+  listen(toggle, 'click', () => {
+    disclosure.setOpen(disclosure.getState().target !== OPEN, 'toggle');
   });
 
-  const onToggleClick = () => {
-    disclosure.setOpen(disclosure.getState().target !== OPEN, 'toggle');
-  };
-  toggle.addEventListener('click', onToggleClick);
-
+  let thumbAnimation = null;
   const maxPosition = () => Math.max(0, track.clientWidth - thumb.offsetWidth - 2 * thumb.offsetLeft);
-  const computeSnapPoints = () => [0, 0.5, 1].map((fraction) => fraction * maxPosition());
-  const displayPosition = (value) => {
+  const snapPoints = () => [0, 0.5, 1].map((fraction) => fraction * maxPosition());
+  const place = (position) => {
     const max = maxPosition();
-    const clamped = Math.min(max, Math.max(0, value));
+    const clamped = Math.min(max, Math.max(0, position));
+    thumbAnimation?.cancel();
     thumb.style.transform = `translateX(${clamped}px)`;
     thumb.setAttribute('aria-valuenow', String(max ? Math.round((clamped / max) * 100) : 0));
-    setStatus(`snap: ${Math.round(clamped)}px; reduced motion: ${reduced ? 'on' : 'off'}`);
+    setStatus(`snap: ${Math.round(clamped)}px`);
   };
 
   const snap = createSnapController({
-    snapPoints: computeSnapPoints(),
-    initial: 0,
-    pauseMs: 120,
-    projectionMs: 140,
-    setPosition: displayPosition,
-    readPosition: () => readTranslateX(thumb, view),
-    stopMotion: () => {
-      dragAnimation?.commitStyles?.();
-      dragAnimation?.cancel?.();
-      dragAnimation = null;
-    },
+    snapPoints: snapPoints(),
+    setPosition: place,
+    readPosition: () => new view.DOMMatrixReadOnly(view.getComputedStyle(thumb).transform).m41,
+    stopMotion: ({ position }) => place(position),
     animateTo: ({ from, to, velocity }) => {
-      dragAnimation?.cancel?.();
-      if (reduced || from === to) {
-        displayPosition(to);
-        dragAnimation = null;
-        return;
-      }
-      const animation = thumb.animate(
+      // Commit the resting style and value first; playback only covers the trip.
+      place(to);
+      if (motionQuery.matches || from === to) return;
+      thumbAnimation = thumb.animate(
         [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
-        {
-          duration: 220 - Math.min(100, Math.abs(velocity.x) * 0.04),
-          easing: 'cubic-bezier(.2,.8,.2,1)',
-          fill: 'forwards',
-        },
+        { duration: 220 - Math.min(100, Math.abs(velocity.x) * 0.04), easing },
       );
-      dragAnimation = animation;
-      animation.finished.then(() => {
-        if (dragAnimation !== animation) return;
-        displayPosition(to);
-        animation.cancel();
-        dragAnimation = null;
-      }, () => {
-        if (dragAnimation === animation) dragAnimation = null;
-      });
     },
-    capturePointer: (pointerId) => thumb.setPointerCapture?.(pointerId),
-    releasePointer: (pointerId) => {
-      if (thumb.hasPointerCapture?.(pointerId)) thumb.releasePointerCapture(pointerId);
-    },
+    capturePointer: (pointerId) => thumb.setPointerCapture(pointerId),
+    releasePointer: (pointerId) => thumb.releasePointerCapture(pointerId),
   });
 
-  // Keep pointer coordinates in track space so subtracting grabOffset never
-  // clips reachable travel below maxPosition().
-  const localX = (event) => event.clientX - track.getBoundingClientRect().left;
-  const onPointerDown = (event) => {
-    event.preventDefault();
-    const x = localX(event);
-    const current = readTranslateX(thumb, view);
-    snap.pointerDown({
-      pointerId: event.pointerId,
-      position: x,
-      timeMs: event.timeStamp,
-      grabOffset: x - current,
-    });
-  };
-  const onPointerMove = (event) => {
-    snap.pointerMove({ pointerId: event.pointerId, position: localX(event), timeMs: event.timeStamp });
-  };
-  const onPointerUp = (event) => {
-    snap.pointerUp({ pointerId: event.pointerId, position: localX(event), timeMs: event.timeStamp });
-  };
-  const onPointerCancel = (event) => {
-    snap.pointerCancel({ pointerId: event.pointerId });
-  };
-  const onLostPointerCapture = (event) => {
-    snap.lostPointerCapture({ pointerId: event.pointerId });
-  };
-  const onKeyDown = (event) => {
-    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-      event.preventDefault();
-      snap.key(event.key);
-    }
-  };
-  thumb.addEventListener('pointerdown', onPointerDown);
-  thumb.addEventListener('pointermove', onPointerMove);
-  thumb.addEventListener('pointerup', onPointerUp);
-  thumb.addEventListener('pointercancel', onPointerCancel);
-  thumb.addEventListener('lostpointercapture', onLostPointerCapture);
-  thumb.addEventListener('keydown', onKeyDown);
+  // Track-local coordinates stay anchored when a centered track moves.
+  const localX = (event) => event.clientX - (track.getBoundingClientRect?.().left ?? 0);
+  const pointerInput = (event) => ({
+    pointerId: event.pointerId,
+    position: localX(event),
+    timeMs: event.timeStamp,
+  });
+  listen(thumb, 'pointerdown', (event) => {
+    if (event.button === 0 && event.isPrimary !== false) snap.pointerDown(pointerInput(event));
+  });
+  listen(thumb, 'pointermove', (event) => snap.pointerMove(pointerInput(event)));
+  listen(thumb, 'pointerup', (event) => snap.pointerUp(pointerInput(event)));
+  listen(thumb, 'pointercancel', (event) => snap.pointerCancel({ pointerId: event.pointerId }));
+  listen(thumb, 'lostpointercapture', (event) => snap.lostPointerCapture(event));
+  listen(thumb, 'keydown', (event) => {
+    if (snap.key(event.key)) event.preventDefault();
+  });
 
-  const onResize = () => snap.setSnapPoints(computeSnapPoints());
-  let resizeObserver = null;
-  if (typeof view.ResizeObserver === 'function') {
-    resizeObserver = new view.ResizeObserver(onResize);
-    resizeObserver.observe(track);
-  } else {
-    view.addEventListener?.('resize', onResize);
-  }
+  const resizeObserver = new view.ResizeObserver(() => {
+    // A hidden track measures zero; a visible narrow track can still have
+    // zero travel and must not keep its old transform.
+    if (track.clientWidth > 0) snap.setSnapPoints(snapPoints());
+  });
+  resizeObserver.observe(track);
 
-  const onReducedMotionChange = (event) => {
-    reduced = Boolean(event.matches);
-    disclosure.setReducedMotion(reduced);
-    if (reduced && dragAnimation) {
-      dragAnimation.cancel();
-      dragAnimation = null;
-      displayPosition(snap.getState().position);
-    }
-    setStatus(`reduced motion: ${reduced ? 'on' : 'off'}`);
+  listen(motionQuery, 'change', () => {
+    disclosure.setReducedMotion(motionQuery.matches);
+    if (motionQuery.matches) place(snap.getState().position);
+    setStatus('preference changed');
+  });
+
+  // Exposed for manual checks in DevTools.
+  const demo = {
+    disclosure,
+    snap,
+    destroy() {
+      listeners.abort();
+      resizeObserver.disconnect();
+      disclosure.destroy();
+      snap.destroy();
+      if (view.motionDemo === demo) delete view.motionDemo;
+    },
   };
-  motionQuery?.addEventListener?.('change', onReducedMotionChange);
-
-  const destroy = () => {
-    toggle.removeEventListener('click', onToggleClick);
-    thumb.removeEventListener('pointerdown', onPointerDown);
-    thumb.removeEventListener('pointermove', onPointerMove);
-    thumb.removeEventListener('pointerup', onPointerUp);
-    thumb.removeEventListener('pointercancel', onPointerCancel);
-    thumb.removeEventListener('lostpointercapture', onLostPointerCapture);
-    thumb.removeEventListener('keydown', onKeyDown);
-    resizeObserver?.disconnect();
-    view.removeEventListener?.('resize', onResize);
-    motionQuery?.removeEventListener?.('change', onReducedMotionChange);
-    disclosure.destroy();
-    snap.destroy();
-    if (view.motionDemo === demo) delete view.motionDemo;
-  };
-
-  // Keep these handles available for manual smoke checks in DevTools.
-  const demo = { disclosure, snap, onReducedMotionChange, destroy };
-  if (view.window) view.window.motionDemo = demo;
+  view.motionDemo = demo;
   return demo;
 }
 
-if (typeof document !== 'undefined') startDemo(document);
+if (globalThis.document) startDemo(globalThis.document);

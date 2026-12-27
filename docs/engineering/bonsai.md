@@ -40,7 +40,7 @@ Propose changes to hooks, permissions, CI, scheduled jobs and global settings be
 | A tool appears to contradict its documentation | runs [first-principles](../engineering/first-principles.md) |
 | An implemented gate needs a completion check | runs [review](../engineering/review.md) |
 | A design decision needs the user's judgment | suggests [decisions](../productivity/decisions.md) |
-| A reproducible product failure stops setup or a check | suggests [debug](../engineering/debug.md) |
+| A reproducible product failure blocks setup or a check | suggests [debug](../engineering/debug.md) |
 | The remaining work is a narrow cleanup | suggests [simplify](../engineering/simplify.md) |
 
 Reached from [debug](../engineering/debug.md), [review](../engineering/review.md), [simplify](../engineering/simplify.md), [swarm](../engineering/swarm.md).

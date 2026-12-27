@@ -15,7 +15,7 @@ Investigate independent questions in parallel and verify the combined findings. 
 | --- | --- |
 | Missing tools or inconsistent wrappers keep blocking workers | suggests [bonsai](../engineering/bonsai.md) |
 | One disputed constraint remains | suggests [first-principles](../engineering/first-principles.md) |
-| The user asks for a progress summary or work spans turns | suggests [catch-up](../productivity/catch-up.md) |
+| The user wants a progress summary | suggests [catch-up](../productivity/catch-up.md) |
 | Findings leave one consequential choice | suggests [decisions](../productivity/decisions.md) |
 
 Reached from [api-design](../design/api-design.md), [first-principles](../engineering/first-principles.md), [simplify](../engineering/simplify.md).

@@ -32,10 +32,9 @@ for recoverable failures. Handle only errors that have a meaningful recovery.
 Don't turn an outage into an empty lookup or a missing capability into an
 apparently valid default.
 
-Keep resource ownership and cancellation visible. Retry only operations safe
-to repeat; count every attempt against the same overall deadline and retry
-budget. Run the affected tests and typecheck against the actual package. State
-what remains unverified.
+Keep resource ownership and cancellation visible. Retry only operations safe to
+repeat, within one overall deadline and attempt budget. Run the affected tests
+and typecheck against the actual package. State what remains unverified.
 
 ## Handoffs
 

@@ -17,27 +17,12 @@ const flush = async () => {
 function deferredAnimations() {
   const records = [];
   const play = (options) => {
-    let resolve;
-    let reject;
-    const finished = new Promise((resolvePromise, rejectPromise) => {
-      resolve = resolvePromise;
-      reject = rejectPromise;
-    });
-    const record = {
-      ...options,
-      cancelled: false,
-      finish: () => resolve(),
-      fail: (error) => reject(error),
-      animation: null,
-    };
-    record.animation = {
-      finished,
-      // Deliberately leave `finished` pending: the tests can resolve a stale
-      // promise after cancel to model a callback already queued by the browser.
-      cancel: () => { record.cancelled = true; },
-    };
+    const { promise: finished, resolve: finish, reject: fail } = Promise.withResolvers();
+    const record = { ...options, cancelled: false, finish, fail };
     records.push(record);
-    return record.animation;
+    // Deliberately leave `finished` pending on cancel: the tests can resolve a
+    // stale promise later to model a callback already queued by the browser.
+    return { finished, cancel: () => { record.cancelled = true; } };
   };
   return { play, records };
 }
@@ -92,8 +77,8 @@ test('reversal toward an initial closed state continues from its visible frame',
 
 test('negative control: an unowned stale completion would hide a reopened surface', async () => {
   const source = await readFile(new URL('./motion.mjs', import.meta.url), 'utf8');
-  const guard = /if \(\s*destroyed \|\|\s*serial !== token \|\|\s*active !== record \|\|\s*record\.target !== target\s*\) \{\s*return;\s*\}/;
-  assert.match(source, guard);
+  const guard = 'if (destroyed || serial !== token || active !== record) return false;';
+  assert.ok(source.includes(guard));
   const unsafe = await import(`data:text/javascript;base64,${Buffer.from(source.replace(guard, '')).toString('base64')}`);
   const fake = deferredAnimations();
   const controller = unsafe.createDisclosureController({ play: fake.play });
@@ -101,17 +86,12 @@ test('negative control: an unowned stale completion would hide a reopened surfac
   fake.records[0].finish();
   await flush();
   controller.setOpen(false);
-  const staleClose = fake.records[1];
-  staleClose.finish();
+  fake.records[1].finish();
   controller.setOpen(true);
   await flush();
 
-  // Run the same controller with only its completion guard removed. A queued
-  // obsolete close now commits after the latest reopening request.
-  assert.throws(
-    () => assert.equal(controller.getState().logical, 'open'),
-    /Expected values to be strictly equal/,
-  );
+  // With only the completion guard removed, the queued obsolete close commits
+  // after the latest reopening request.
   assert.equal(controller.getState().logical, 'closed');
 });
 
@@ -245,6 +225,43 @@ test('keyboard arrows use the same snap commit path', () => {
   assert.equal(motions[1].to, 200);
   assert.equal(controller.key('ArrowLeft'), true);
   assert.equal(motions[2].to, 100);
+  assert.equal(controller.key('ArrowUp'), true);
+  assert.equal(motions[3].to, 200);
+  assert.equal(controller.key('ArrowDown'), true);
+  assert.equal(motions[4].to, 100);
+});
+
+test('repeated arrows advance while the previous step is still animating', () => {
+  const motions = [];
+  const controller = createSnapController({
+    snapPoints: [0, 100, 200],
+    readPosition: () => 5, // Playback has barely left the first point.
+    animateTo: (motion) => motions.push(motion),
+  });
+
+  controller.key('ArrowRight');
+  controller.key('ArrowRight');
+  assert.deepEqual(motions.map(({ from, to }) => [from, to]), [[5, 100], [5, 200]]);
+});
+
+test('setSnapPoints keeps the committed fraction and leaves an active drag alone', () => {
+  const positions = [];
+  const controller = createSnapController({
+    snapPoints: [0, 100, 200],
+    initial: 100,
+    setPosition: (value, { reason }) => positions.push([value, reason]),
+  });
+
+  controller.setSnapPoints([0, 40, 80]);
+  assert.equal(controller.getState().committed, 40);
+  assert.deepEqual(positions.at(-1), [40, 'resize']);
+
+  controller.pointerDown({ pointerId: 1, position: 40, timeMs: 0 });
+  controller.pointerMove({ pointerId: 1, position: 60, timeMs: 20 });
+  controller.setSnapPoints([0, 100, 200]);
+  assert.equal(controller.getState().position, 60);
+  controller.pointerCancel({ pointerId: 1 });
+  assert.deepEqual(positions.at(-1), [100, 'cancel']);
 });
 
 test('unsupported keys do not cancel an active drag or stop motion', () => {
@@ -299,75 +316,87 @@ test('disclosure restores committed state on play throw and finish rejection', a
   assert.equal(errors.length, 2);
 });
 
-test('demo drag with nonzero grabOffset reaches maxPosition and cleans up on destroy', () => {
-  const listeners = (target) => {
-    const map = new Map();
-    target.addEventListener = (type, fn) => {
-      const list = map.get(type) ?? [];
-      list.push(fn);
-      map.set(type, list);
-    };
-    target.removeEventListener = (type, fn) => {
-      map.set(type, (map.get(type) ?? []).filter((x) => x !== fn));
-    };
-    target.dispatch = (type, event) => {
-      for (const fn of map.get(type) ?? []) fn(event);
-    };
-    return map;
+function fakeDemo({ reducedMotion = true } = {}) {
+  const element = (extra = {}) => Object.assign(new EventTarget(), {
+    style: {},
+    attrs: {},
+    setAttribute(name, value) { this.attrs[name] = value; },
+    animate: () => ({ cancel() {} }),
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    ...extra,
+  });
+  const elements = {
+    details: element(),
+    toggle: element(),
+    track: element({ clientWidth: 240 }),
+    thumb: element({ offsetWidth: 32, offsetLeft: 4 }),
+    status: element(),
   };
-  const makeEl = (extra = {}) => {
-    const el = {
-      style: {},
-      attrs: {},
-      setAttribute(k, v) { this.attrs[k] = v; },
-      animate: () => ({ finished: Promise.resolve(), cancel() {}, commitStyles() {} }),
-      ...extra,
-    };
-    listeners(el);
-    return el;
-  };
-  const panel = makeEl({ hidden: true });
-  const toggle = makeEl();
-  const track = makeEl({ clientWidth: 240, getBoundingClientRect: () => ({ left: 10 }) });
-  const thumb = makeEl({ offsetWidth: 32, offsetLeft: 4 });
-  const status = makeEl({ textContent: '' });
+  let resize;
   const view = {
-    getComputedStyle: (el) => ({
-      opacity: el.style.opacity || '1',
-      transform: el.style.transform || 'none',
-    }),
-    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
-    addEventListener() {},
-    removeEventListener() {},
+    getComputedStyle: ({ style }) => style,
+    matchMedia: () => Object.assign(new EventTarget(), { matches: reducedMotion }),
+    DOMMatrixReadOnly: class {
+      constructor(transform) { this.m41 = Number.parseFloat(transform.slice('translateX('.length)); }
+    },
+    ResizeObserver: class {
+      constructor(callback) { resize = callback; }
+      observe() {}
+      disconnect() { resize = () => {}; }
+    },
   };
-  const doc = {
+  const document = {
     defaultView: view,
-    querySelector: (sel) => ({ '[data-details]': panel, '[data-toggle]': toggle, '[data-track]': track, '[data-thumb]': thumb, '[data-status]': status }[sel]),
+    querySelector: (selector) => elements[selector.slice('[data-'.length, -1)],
   };
+  const demo = startDemo(document);
+  const send = (target, type, init = {}) => {
+    const event = new Event(type);
+    // `timeStamp` is a read-only accessor, so plain assignment would throw.
+    for (const [name, value] of Object.entries(init)) Object.defineProperty(event, name, { value });
+    target.dispatchEvent(event);
+  };
+  return { ...elements, document, demo, view, send, resize: () => resize() };
+}
 
-  const demo = startDemo(doc);
-  // maxPosition = 240 - 32 - 8 = 200; grab thumb center (+16px) and drag to right end (216px)
-  thumb.dispatch('pointerdown', { pointerId: 1, clientX: 10 + 16, timeStamp: 0, preventDefault() {} });
-  thumb.dispatch('pointermove', { pointerId: 1, clientX: 10 + 216, timeStamp: 50 });
+test('demo drag reaches the end from an off-center grab and survives a resize', () => {
+  const { demo, track, thumb, send, resize } = fakeDemo();
+  // Travel is 240 - 32 - 2 * 4 = 200px; the grab lands 16px into the thumb.
+  send(thumb, 'pointerdown', { pointerId: 1, button: 0, clientX: 26, timeStamp: 0 });
+  send(thumb, 'pointermove', { pointerId: 1, clientX: 226, timeStamp: 50 });
   assert.equal(demo.snap.getState().position, 200);
-  thumb.dispatch('pointerup', { pointerId: 1, clientX: 10 + 216, timeStamp: 60 });
+  send(thumb, 'pointerup', { pointerId: 1, clientX: 226, timeStamp: 60 });
   assert.equal(demo.snap.getState().committed, 200);
   assert.equal(thumb.attrs['aria-valuenow'], '100');
 
-  demo.destroy();
-  assert.equal(demo.snap.getState().destroyed, true);
+  track.clientWidth = 0; // Hidden: nothing to measure.
+  resize();
+  track.clientWidth = 140;
+  resize();
+  assert.equal(demo.snap.getState().committed, 100);
+  assert.equal(thumb.attrs['aria-valuenow'], '100');
 });
 
-test('VelocityTracker accepts one-dimensional sample(x, timeMs) calls', () => {
-  const tracker = new VelocityTracker({ pauseMs: 120 });
-  assert.equal(tracker.sample(0, 0), true);
-  assert.equal(tracker.sample(20, 100), true);
-  assert.deepEqual(tracker.velocity(), {
-    x: 200,
-    y: 0,
-    unit: 'px/s',
-    sampleCount: 2,
-  });
+test('demo ignores secondary buttons and stops responding after destroy', () => {
+  const { demo, view, toggle, thumb, send } = fakeDemo();
+  send(thumb, 'pointerdown', { pointerId: 1, button: 2, clientX: 26, timeStamp: 0 });
+  assert.equal(demo.snap.getState().pointerId, null);
+
+  send(toggle, 'click');
+  assert.equal(demo.disclosure.getState().logical, 'open');
+  assert.equal(view.motionDemo, demo);
+  demo.destroy();
+  send(toggle, 'click');
+  assert.equal(toggle.attrs['aria-expanded'], 'true');
+  assert.equal(demo.snap.getState().destroyed, true);
+  assert.equal('motionDemo' in view, false);
+});
+
+test('VelocityTracker rejects a missing timestamp instead of reading another axis', () => {
+  const tracker = new VelocityTracker();
+  assert.equal(tracker.sample(10, 0), false);
+  assert.deepEqual(tracker.velocity(), { x: 0, y: 0, unit: 'px/s', sampleCount: 0 });
 });
 
 test('onMotionCancel pairs started motion on interruption and destroy', async () => {
@@ -464,6 +493,26 @@ test('callback errors are contained and reported through onError', async () => {
   ]);
 });
 
+test('a newer request made from onMotionCancel owns the surface', async () => {
+  const fake = deferredAnimations();
+  let reopen = true;
+  const controller = createDisclosureController({
+    play: fake.play,
+    onMotionCancel: () => {
+      if (!reopen) return;
+      reopen = false;
+      controller.setOpen(true);
+    },
+  });
+  controller.setOpen(true);
+  controller.setOpen(false);
+  assert.deepEqual(fake.records.map(({ token }) => token), [1, 3]);
+  for (const record of fake.records) record.finish();
+  await flush();
+  assert.equal(controller.getState().logical, 'open');
+  assert.equal(controller.getState().animating, false);
+});
+
 test('onMotionCancel callback errors are contained during interruption', () => {
   const fake = deferredAnimations();
   const errors = [];
@@ -474,7 +523,7 @@ test('onMotionCancel callback errors are contained during interruption', () => {
   });
   controller.setOpen(true);
   assert.doesNotThrow(() => controller.setOpen(false));
-  assert.deepEqual(errors.map(({ message, phase }) => ({ message, phase })), [
+  assert.deepEqual(errors, [
     { message: 'cancel callback failed', phase: 'motion-cancel' },
   ]);
   assert.equal(controller.getState().animating, true);
@@ -521,4 +570,445 @@ test('snap points and initial normalize numeric strings and reject invalid value
     () => createSnapController({ snapPoints: [null, '', true] }),
     /snapPoints must contain a number/,
   );
+});
+
+test('reduced motion enabled from the start apply commits without playback', () => {
+  let playCalls = 0;
+  const applied = [];
+  let controller;
+  controller = createDisclosureController({
+    play: () => {
+      playCalls += 1;
+      return { finished: Promise.withResolvers().promise };
+    },
+    apply: (change) => {
+      applied.push(change.reason);
+      if (change.reason === 'start') controller.setReducedMotion(true);
+    },
+  });
+
+  controller.setOpen(true);
+  assert.equal(playCalls, 0);
+  assert.equal(controller.getState().logical, 'open');
+  assert.equal(controller.getState().animating, false);
+  assert.equal(controller.getState().reducedMotion, true);
+  assert.equal(applied.at(-1), 'reduced-motion');
+});
+
+test('destroy from the start apply prevents playback', () => {
+  let playCalls = 0;
+  let controller;
+  controller = createDisclosureController({
+    play: () => {
+      playCalls += 1;
+      return {};
+    },
+    apply: (change) => {
+      if (change.reason === 'start') controller.destroy();
+    },
+  });
+
+  controller.setOpen(true);
+  assert.equal(playCalls, 0);
+  assert.equal(controller.getState().destroyed, true);
+  assert.equal(controller.getState().animating, false);
+});
+
+test('re-entrant request from play cancels the abandoned animation', async () => {
+  const fake = deferredAnimations();
+  let reenter = true;
+  const controller = createDisclosureController({
+    play: (options) => {
+      const animation = fake.play(options);
+      if (reenter) {
+        reenter = false;
+        controller.setOpen(true);
+      }
+      return animation;
+    },
+  });
+
+  controller.setOpen(true);
+  assert.equal(fake.records.length, 2);
+  assert.equal(fake.records[0].cancelled, true);
+  assert.equal(fake.records[1].cancelled, false);
+  assert.equal(controller.getState().token, 2);
+  assert.equal(controller.getState().animating, true);
+  assert.equal(controller.getState().logical, 'closed');
+  fake.records[0].finish();
+  await flush();
+  assert.equal(controller.getState().logical, 'closed');
+  assert.equal(controller.getState().animating, true);
+  fake.records[1].finish();
+  await flush();
+  assert.equal(controller.getState().logical, 'open');
+  assert.equal(controller.getState().animating, false);
+});
+
+test('reduced motion enabled during play cancels and commits synchronously', () => {
+  const fake = deferredAnimations();
+  const applied = [];
+  let controller;
+  controller = createDisclosureController({
+    play: (options) => {
+      const animation = fake.play(options);
+      controller.setReducedMotion(true);
+      return animation;
+    },
+    apply: (change) => applied.push(change.reason),
+  });
+
+  controller.setOpen(true);
+  assert.equal(fake.records.length, 1);
+  assert.equal(fake.records[0].cancelled, true);
+  assert.equal(controller.getState().logical, 'open');
+  assert.equal(controller.getState().animating, false);
+  assert.equal(applied.at(-1), 'reduced-motion');
+});
+
+test('destroy from play cancels the just-created animation', async () => {
+  const fake = deferredAnimations();
+  let controller;
+  controller = createDisclosureController({
+    play: (options) => {
+      const animation = fake.play(options);
+      controller.destroy();
+      return animation;
+    },
+  });
+
+  controller.setOpen(true);
+  assert.equal(fake.records.length, 1);
+  assert.equal(fake.records[0].cancelled, true);
+  assert.equal(controller.getState().destroyed, true);
+  assert.equal(controller.getState().animating, false);
+  fake.records[0].finish();
+  await flush();
+  assert.equal(controller.getState().logical, 'closed');
+});
+
+test('capture re-entering setOpen keeps the newer animation alive', async () => {
+  const fake = deferredAnimations();
+  let reenter = false;
+  let controller;
+  controller = createDisclosureController({
+    play: fake.play,
+    capture: () => {
+      if (!reenter) {
+        reenter = true;
+        controller.setOpen(true);
+      }
+      return { opacity: 0.5, transform: 'translateY(-2px)' };
+    },
+  });
+
+  controller.setOpen(true);
+  controller.setOpen(false);
+  assert.equal(fake.records.length, 2);
+  assert.equal(fake.records[0].cancelled, true);
+  assert.equal(fake.records[1].cancelled, false);
+  assert.equal(controller.getState().token, 3);
+  assert.equal(controller.getState().target, 'open');
+  assert.equal(controller.getState().animating, true);
+  fake.records[1].finish();
+  await flush();
+  assert.equal(controller.getState().logical, 'open');
+  assert.equal(controller.getState().animating, false);
+});
+
+test('onStateChange reports the committed snapshot only while its request owns the surface', async () => {
+  const fake = deferredAnimations();
+  const changes = [];
+  let reentered = false;
+  let controller;
+  controller = createDisclosureController({
+    play: fake.play,
+    onStateChange: (state, info) => changes.push({ state, reason: info.reason, token: info.token }),
+    apply: (change) => {
+      if (change.reason === 'finish' && !reentered) {
+        reentered = true;
+        controller.setReducedMotion(true);
+        controller.setOpen(false);
+      }
+    },
+  });
+
+  controller.setOpen(true);
+  fake.records[0].finish();
+  await flush();
+  assert.deepEqual(changes, [{ state: 'closed', reason: 'reduced-motion', token: 2 }]);
+  assert.equal(controller.getState().logical, 'closed');
+});
+
+test('pointerUp aborts when the drag callback destroys the controller', () => {
+  let controller;
+  const commits = [];
+  const releases = [];
+  controller = createSnapController({
+    snapPoints: [0, 100],
+    initial: 0,
+    setPosition: (_value, { reason }) => {
+      if (reason === 'drag') controller.destroy();
+    },
+    animateTo: (motion) => commits.push(motion),
+    releasePointer: (id) => releases.push(id),
+  });
+
+  controller.pointerDown({ pointerId: 1, position: 0, timeMs: 0, grabOffset: 0 });
+  const result = controller.pointerUp({ pointerId: 1, position: 40, timeMs: 20 });
+  assert.deepEqual(result, { handled: false });
+  assert.equal(controller.getState().destroyed, true);
+  assert.equal(controller.getState().pointerId, null);
+  assert.deepEqual(releases, [1]);
+  assert.equal(commits.length, 0);
+});
+
+test('pointerUp does not end or commit a newer drag installed by setPosition', () => {
+  let controller;
+  const commits = [];
+  const releases = [];
+  let replaced = false;
+  controller = createSnapController({
+    snapPoints: [0, 100],
+    initial: 0,
+    setPosition: (_value, { reason }) => {
+      if (reason === 'drag' && !replaced) {
+        replaced = true;
+        controller.pointerCancel({ pointerId: 1 });
+        controller.pointerDown({ pointerId: 2, position: 10, timeMs: 50, grabOffset: 0 });
+      }
+    },
+    animateTo: (motion) => commits.push(motion),
+    releasePointer: (id) => releases.push(id),
+  });
+
+  controller.pointerDown({ pointerId: 1, position: 0, timeMs: 0, grabOffset: 0 });
+  const result = controller.pointerUp({ pointerId: 1, position: 60, timeMs: 20 });
+  assert.deepEqual(result, { handled: false });
+  assert.equal(controller.getState().pointerId, 2);
+  assert.equal(controller.getState().destroyed, false);
+  assert.deepEqual(releases, [1]);
+  assert.equal(commits.length, 0);
+});
+
+test('pointerDown aborts when stopMotion destroys the controller', () => {
+  const releases = [];
+  let controller;
+  controller = createSnapController({
+    snapPoints: [0, 100],
+    initial: 0,
+    stopMotion: () => controller.destroy(),
+    releasePointer: (id) => releases.push(id),
+  });
+
+  assert.equal(controller.pointerDown({ pointerId: 1, position: 10, timeMs: 0 }), false);
+  assert.equal(controller.getState().destroyed, true);
+  assert.equal(controller.getState().pointerId, null);
+  assert.deepEqual(releases, []);
+});
+
+test('pointerCancel stops restoring after release destroys the controller', () => {
+  const positions = [];
+  const cancels = [];
+  let controller;
+  controller = createSnapController({
+    snapPoints: [0, 100],
+    initial: 0,
+    setPosition: (value, { reason }) => positions.push([value, reason]),
+    releasePointer: () => controller.destroy(),
+    onCancel: () => cancels.push(true),
+  });
+
+  controller.pointerDown({ pointerId: 1, position: 0, timeMs: 0 });
+  controller.pointerMove({ pointerId: 1, position: 40, timeMs: 10 });
+  positions.length = 0;
+  assert.equal(controller.pointerCancel({ pointerId: 1 }), true);
+  assert.equal(controller.getState().destroyed, true);
+  assert.equal(controller.getState().pointerId, null);
+  assert.deepEqual(positions, []);
+  assert.deepEqual(cancels, []);
+});
+
+test('setSnapPoints clamps an active drag that is outside the shrunk range', () => {
+  const positions = [];
+  const controller = createSnapController({
+    snapPoints: [0, 100, 200],
+    initial: 0,
+    setPosition: (value, { reason }) => positions.push([value, reason]),
+  });
+
+  controller.pointerDown({ pointerId: 1, position: 0, timeMs: 0, grabOffset: 0 });
+  controller.pointerMove({ pointerId: 1, position: 150, timeMs: 10 });
+  controller.setSnapPoints([0, 50, 100]);
+  assert.equal(controller.getState().position, 100);
+  assert.equal(controller.getState().committed, 0);
+  assert.deepEqual(positions.at(-1), [100, 'resize']);
+  controller.pointerMove({ pointerId: 1, position: 150, timeMs: 20 });
+  assert.equal(controller.getState().position, 100);
+  controller.pointerMove({ pointerId: 1, position: 130, timeMs: 30 });
+  assert.equal(controller.getState().position, 80);
+});
+
+test('demo resize on a visible zero-travel track updates transform and preserves the fraction', () => {
+  const { demo, track, thumb, send, resize } = fakeDemo();
+  send(thumb, 'pointerdown', { pointerId: 1, button: 0, clientX: 26, timeStamp: 0 });
+  send(thumb, 'pointermove', { pointerId: 1, clientX: 226, timeStamp: 50 });
+  send(thumb, 'pointerup', { pointerId: 1, clientX: 226, timeStamp: 60 });
+  assert.equal(demo.snap.getState().committed, 200);
+  assert.equal(thumb.style.transform, 'translateX(200px)');
+
+  track.clientWidth = 32; // Visible track narrower than the thumb: zero travel.
+  resize();
+  assert.deepEqual(demo.snap.getState().snapPoints, [0]);
+  assert.equal(demo.snap.getState().position, 0);
+  assert.equal(thumb.style.transform, 'translateX(0px)');
+  assert.equal(thumb.attrs['aria-valuenow'], '0');
+
+  track.clientWidth = 240;
+  resize();
+  assert.deepEqual(demo.snap.getState().snapPoints, [0, 100, 200]);
+  assert.equal(demo.snap.getState().committed, 200);
+  assert.equal(thumb.style.transform, 'translateX(200px)');
+  assert.equal(thumb.attrs['aria-valuenow'], '100');
+});
+
+test('demo pointer drag remains track-relative when the track origin moves', () => {
+  const { demo, track, thumb, send } = fakeDemo();
+  let left = 40;
+  track.getBoundingClientRect = () => ({ left });
+  send(thumb, 'pointerdown', { pointerId: 1, button: 0, clientX: 66, timeStamp: 0 });
+  left = 10;
+  send(thumb, 'pointermove', { pointerId: 1, clientX: 136, timeStamp: 50 });
+  assert.equal(demo.snap.getState().position, 100);
+  send(thumb, 'pointerup', { pointerId: 1, clientX: 136, timeStamp: 300 });
+  assert.equal(demo.snap.getState().committed, 100);
+  assert.equal(thumb.style.transform, 'translateX(100px)');
+  assert.equal(thumb.attrs['aria-valuenow'], '50');
+});
+
+test('a second pointer cannot replace an active snap drag', () => {
+  const cancels = [];
+  const captures = [];
+  const releases = [];
+  const controller = createSnapController({
+    snapPoints: [0, 100],
+    initial: 0,
+    capturePointer: (id) => captures.push(id),
+    releasePointer: (id) => releases.push(id),
+    onCancel: (cancel) => cancels.push(cancel),
+  });
+
+  assert.equal(controller.pointerDown({ pointerId: 1, position: 0, timeMs: 0, grabOffset: 0 }), true);
+  assert.equal(controller.pointerDown({ pointerId: 2, position: 50, timeMs: 10, grabOffset: 0 }), false);
+  assert.equal(controller.getState().pointerId, 1);
+  assert.deepEqual(captures, [1]);
+  assert.deepEqual(releases, []);
+  assert.deepEqual(cancels, []);
+  controller.pointerCancel({ pointerId: 1 });
+});
+
+test('demo ignores non-primary pointerdown and keeps the active touch', () => {
+  const { demo, thumb, send } = fakeDemo();
+  send(thumb, 'pointerdown', { pointerId: 1, button: 0, isPrimary: false, clientX: 26, timeStamp: 0 });
+  assert.equal(demo.snap.getState().pointerId, null);
+  send(thumb, 'pointerdown', { pointerId: 2, button: 0, isPrimary: true, clientX: 26, timeStamp: 10 });
+  assert.equal(demo.snap.getState().pointerId, 2);
+  send(thumb, 'pointerdown', { pointerId: 3, button: 0, isPrimary: true, clientX: 100, timeStamp: 20 });
+  assert.equal(demo.snap.getState().pointerId, 2);
+});
+
+test('destroy during opening restores the committed closed presentation', () => {
+  const fake = deferredAnimations();
+  const applied = [];
+  const controller = createDisclosureController({
+    initial: 'closed',
+    play: fake.play,
+    apply: (change) => applied.push(change),
+  });
+
+  controller.setOpen(true);
+  assert.equal(applied.at(-1).visible, true);
+  controller.destroy();
+  const destroyed = applied.at(-1);
+  assert.equal(destroyed.reason, 'destroy');
+  assert.equal(destroyed.visible, false);
+  assert.equal(destroyed.state, 'closed');
+  assert.equal(destroyed.target, 'closed');
+  assert.equal(destroyed.presentation.opacity, 0);
+  assert.equal(fake.records[0].cancelled, true);
+});
+
+test('demo destroy during opening returns the closed committed presentation', () => {
+  const { demo, details: panel, toggle, send } = fakeDemo({ reducedMotion: false });
+  send(toggle, 'click');
+  assert.equal(panel.hidden, false);
+  assert.equal(toggle.attrs['aria-expanded'], 'true');
+  demo.destroy();
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.style.opacity, '0');
+  assert.equal(panel.style.transform, 'translateY(-8px)');
+  assert.equal(toggle.attrs['aria-expanded'], 'false');
+});
+
+test('startDemo without a document returns null instead of throwing', () => {
+  assert.equal(startDemo(), null);
+  assert.equal(startDemo(null), null);
+  assert.equal(startDemo({}), null);
+});
+
+test('startDemo tears down a previous demo when restarted on the same view', () => {
+  const { document, view, demo, send, thumb } = fakeDemo();
+  send(thumb, 'pointerdown', { pointerId: 1, button: 0, clientX: 26, timeStamp: 0 });
+  assert.equal(demo.snap.getState().pointerId, 1);
+
+  const restarted = startDemo(document);
+  assert.ok(restarted);
+  assert.notEqual(restarted, demo);
+  assert.equal(view.motionDemo, restarted);
+  assert.equal(demo.disclosure.getState().destroyed, true);
+  assert.equal(demo.snap.getState().destroyed, true);
+
+  send(thumb, 'pointerdown', { pointerId: 2, button: 0, clientX: 26, timeStamp: 10 });
+  assert.equal(demo.snap.getState().pointerId, null);
+  assert.equal(restarted.snap.getState().pointerId, 2);
+});
+
+test('failed capturePointer clears the drag so no phantom pointer remains', () => {
+  const releases = [];
+  let controller;
+  controller = createSnapController({
+    snapPoints: [0, 100],
+    initial: 0,
+    capturePointer: () => { throw new Error('capture failed'); },
+    releasePointer: (id) => releases.push(id),
+  });
+
+  assert.throws(
+    () => controller.pointerDown({ pointerId: 7, position: 20, timeMs: 0, grabOffset: 0 }),
+    /capture failed/,
+  );
+  assert.equal(controller.getState().pointerId, null);
+  assert.equal(controller.pointerMove({ pointerId: 7, position: 40, timeMs: 10 }), false);
+  assert.equal(controller.pointerUp({ pointerId: 7, position: 40, timeMs: 20 }).handled, false);
+  assert.equal(controller.pointerCancel({ pointerId: 7 }), false);
+  assert.deepEqual(releases, []);
+
+  let shouldFail = true;
+  const retry = createSnapController({
+    snapPoints: [0, 100],
+    initial: 0,
+    capturePointer: () => {
+      if (shouldFail) {
+        shouldFail = false;
+        throw new Error('capture failed');
+      }
+    },
+  });
+  assert.throws(
+    () => retry.pointerDown({ pointerId: 8, position: 0, timeMs: 0 }),
+    /capture failed/,
+  );
+  assert.equal(retry.getState().pointerId, null);
+  assert.equal(retry.pointerDown({ pointerId: 8, position: 0, timeMs: 10 }), true);
+  assert.equal(retry.getState().pointerId, 8);
 });

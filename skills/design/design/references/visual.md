@@ -32,8 +32,9 @@ that informed the choice. A presentation awaiting selection remains pending.
   requested or established styles, and extend the list after each rendering.
 - Render and inspect what you present. Crop and zoom to judge small text,
   alignment and fine detail rather than a downscaled screenshot. Check
-  legibility, contrast, hierarchy, token and spacing consistency and relevant interaction states. Mark renderings you cannot inspect
-  as unverified; give the human a usable artifact rather than an imagined result.
+  legibility, contrast, hierarchy, consistent tokens and spacing, and relevant
+  interaction states. Mark renderings you cannot inspect as unverified; give
+  the human a usable artifact rather than an imagined result.
 - Present viable directions and honest trade-offs when taste still needs a
   choice. Respect a reserved human selection; keep its artifacts available.
 - Record actual type choices and scale, color roles and values, spacing, radius,

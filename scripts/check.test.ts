@@ -281,6 +281,46 @@ test('lanes must follow real handoffs', () => pair((root, put) => {
   assert.ok(validate(root).some(error => /unknown skill ghost/.test(error)));
 }));
 
+test('upstream links reject moving refs and SHAs pinned only for another repo', () => fixture((root, put) => {
+  const sha = 'a'.repeat(40);
+  put('LINEAGE.md', `| pack | [pin](https://github.com/mattpocock/skills/tree/${sha}) |\n`);
+  put('README.md', '[moving](https://github.com/mattpocock/skills/blob/main/README.md)');
+  const moving = validate(root);
+  assert.equal(moving.length, 1, moving.join('\n'));
+  assert.match(moving[0], /README\.md: upstream link .*blob\/main is not a revision pinned/);
+  put('README.md', `[cross](https://github.com/cursor/plugins/blob/${sha}/x.md)`);
+  const cross = validate(root);
+  assert.equal(cross.length, 1, cross.join('\n'));
+  assert.match(cross[0], /README\.md: upstream link .*cursor\/plugins.* is not a revision pinned/);
+}));
+
+test('plugin manifests must be JSON objects when present', () => fixture((root, put) => {
+  put('package.json', JSON.stringify({ version: '1.0.0' }));
+  put('.claude-plugin/plugin.json', '[]');
+  assert.ok(validate(root).includes('.claude-plugin/plugin.json: expected JSON object'));
+  put('.claude-plugin/plugin.json', JSON.stringify({ version: '1.0.0', skills: ['./skills/test-bucket/test-skill'] }));
+  put('.codex-plugin/plugin.json', 'null');
+  assert.ok(validate(root).includes('.codex-plugin/plugin.json: expected JSON object'));
+  put('.codex-plugin/plugin.json', JSON.stringify({ version: '1.0.0', skills: './skills/' }));
+  put('package.json', '[]');
+  assert.ok(validate(root).includes('package.json: expected JSON object'));
+}));
+
+test('wrapped multi-line lanes validate every hop and reject malformed bullets', () => pair((root, put) => {
+  put('skills/test-bucket/catch-up/SKILL.md', skill('catch-up', ['- A → suggest **test-skill**']));
+  put('skills/test-bucket/test-skill/SKILL.md', skill('test-skill', ['- A → run **other-skill**']));
+  put('docs/test-bucket/test-skill.md', ''); put('docs/test-bucket/other-skill.md', ''); put('docs/test-bucket/catch-up.md', '');
+  const sync = () => { const skills = listSkills(root); syncDocs(root, skills, readHandoffs(root, skills).edges, true); };
+  const readme = (lanes: string) => `## Lanes\n\n${lanes}\n\n<!-- handoffs:start -->\n<!-- handoffs:end -->\n`;
+  put('docs/README.md', readme('- **Verify tooling**: test-skill → other-skill\n→ catch-up'));
+  sync();
+  assert.ok(validate(root).some(error => /hop other-skill → catch-up is not a handoff/.test(error)));
+  put('docs/README.md', readme('- **Verify tooling**: test-skill → other-skill\n  → catch-up'));
+  assert.ok(validate(root).some(error => /hop other-skill → catch-up is not a handoff/.test(error)));
+  put('docs/README.md', readme('- **Verify tooling** test-skill → other-skill'));
+  assert.ok(validate(root).some(error => /lane must read/.test(error)));
+}));
+
 test('upstream links must use a revision pinned in LINEAGE.md', () => fixture((root, put) => {
   const sha = 'a'.repeat(40);
   put('LINEAGE.md', `| pack | [pin](https://github.com/mattpocock/skills/tree/${sha}) |\n`);

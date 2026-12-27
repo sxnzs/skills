@@ -6,9 +6,9 @@ integration and a controlled layer. Isolate mutable test state unless sharing
 is the behavior under test.
 
 For a timeout, signal that the operation has started, advance the test clock,
-then inspect its result. Use a Deferred to deliver one result to waiting
-fibers; use a `Latch` or `Deferred` gate for coordinated release. Sleeping
-does not prove a worker reached a particular line.
+then inspect its result. Use a `Deferred` to deliver one result to waiting
+fibers and a latch to hold and release them together. Sleeping does not prove a
+worker reached a particular line.
 
 Check cancellation separately from typed failure. Verify finalizers ran
 and that an interrupted operation cannot publish a late result. Use live

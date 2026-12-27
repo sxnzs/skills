@@ -6,10 +6,11 @@ temporary harness when nothing existing does.
 
 - **Existing test seam.** A failing unit, integration or end-to-end test at the
   level that actually reaches the defect.
-- **Request or CLI replay.** A scripted HTTP call against a dev server, or a CLI
-  run on a fixture compared with known-good output. Compare the adapter's
-  status handling too: if a wrapper collapses a clean miss and an error into the
-  same empty response, fix the adapter before patching the code under test.
+- **Request or CLI replay.** A scripted HTTP call against a dev server, or a
+  CLI run on a fixture compared with known-good output. If a wrapper collapses
+  a clean miss and an error into the same empty response, isolate that boundary
+  first; when a repair is requested and the wrapper is causal, fix the wrapper
+  before changing the code under test.
 - **Browser automation.** A headless script that performs the user's steps and
   asserts on the DOM, console or network.
 - **Captured input replay.** Save a real payload, event log or trace, redacted,

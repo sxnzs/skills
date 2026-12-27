@@ -5,9 +5,9 @@ description: Walk through choices one at a time. Use when asked to help decide, 
 
 # Decisions
 
-Recover settled choices from context. Don't ask the user to decide a fact
-you can check. Address the most urgent dependency first, otherwise start
-with the easiest choice that unlocks another, or the cheapest to reverse.
+Recover settled choices from context. Don't ask the user to decide a fact you
+can check. Address the most urgent dependency first, then the easiest choice
+that unlocks another, then the cheapest to reverse.
 
 Present one decision per reply in ordinary Markdown. Give the decision a
 plain title, show progress if the total is known and put your recommendation
@@ -19,11 +19,10 @@ of reversing course. For example: keep drafts local while one person edits.
 If two people need simultaneous access, use shared storage now; switching
 later means importing existing drafts and reconciling divergent copies.
 
-Ask one natural question and wait. No response codes or question widgets.
-Apply the answer to the settled choices, carry out only authorized actions,
-then remove choices the answer made irrelevant before presenting the next
-one. Never treat a recommendation as approval. Stop when the open choices
-are settled or explicitly deferred.
+Ask one natural question and wait. No response codes or question widgets. Apply
+the answer, carry out only authorized actions and drop choices it made
+irrelevant before presenting the next one. Never treat a recommendation as
+approval. Stop when the open choices are settled or explicitly deferred.
 
 ## Handoffs
 
@@ -34,4 +33,4 @@ blocks; do the work inline.
 
 - A decision depends on the current status or actual branch changes → run **catch-up**
 - A technical assumption would change the recommendation → run **first-principles**
-- The choice would be clearer with an interface prototype → suggest **design**
+- An interface prototype would clarify the choice → suggest **design**

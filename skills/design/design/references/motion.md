@@ -21,8 +21,8 @@ Existing intentional stillness is a valid design decision.
   [Runnable examples](../examples/index.html) demonstrate interruption, release
   velocity and reduced motion using native browser APIs.
 - Try the result, including rapid reversal, keyboard/touch paths and reduced
-  motion. Check real playback and, when needed, slowed or frame-by-frame
-  inspection. A screenshot cannot establish timing, interruption or frame smoothness.
+  motion. Check real playback, slowed or frame by frame when needed. A
+  screenshot cannot establish timing, interruption or frame smoothness.
 
 ## Audit
 

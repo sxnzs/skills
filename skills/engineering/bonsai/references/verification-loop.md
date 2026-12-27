@@ -24,15 +24,14 @@ tmux scripts, curl-able endpoints) over a generic one.
 - **Drive:** real commands or selectors from this repo, preferring stable
   handles (labels, data attributes, prompt strings, routes) over coordinates.
 - **Evidence:** exercise the real user path, not internal setters or test-only
-  endpoints; capture the action and the resulting state; include one negative
-  control (a wrong input or wrong instance that must not pass); check side
-  effects such as files, rows and messages as well as what is visible. A
-  dry-run mode proves only what you observe it skipping.
-- **Cleanup:** stop the PID, PGID, or container handle the launcher returned —
-  never by process name. Remove instances and scratch state, never the evidence.
-- **Helpers:** show the invocation of any script it ships, preferring direct
-  execution (`./script.sh`) and a plain interpreter call only as the fallback
-  when the exec bit is unavailable.
+  endpoints; capture the action and the resulting state; include a negative
+  control, such as a wrong input that must not pass; check side effects such as
+  files, rows and messages as well as what is visible. A dry-run mode proves
+  only what you observe it skipping.
+- **Cleanup:** stop the process, group or container the launcher returned,
+  never by process name. Remove instances and scratch state, never the
+  evidence.
+- **Helpers:** show the exact invocation of any script it ships.
 
 ## Feature map
 

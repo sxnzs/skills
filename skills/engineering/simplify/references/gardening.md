@@ -17,7 +17,6 @@ it. An edit is not by itself permission to refactor neighboring code.
    the cleanup from the requested behavior in the report. If no clear
    improvement fits, make no extra edit.
 
-Example: while changing one parser, delete the duplicate normalization you
-made unnecessary there. Don't rewrite the other importers. If that
-normalization mistake recurs, add one focused test or type constraint first;
-suggest a repository-wide rule only when local checks cannot catch it.
+Example: while changing one parser, delete the duplicate normalization you made
+unnecessary there. Don't rewrite the other importers. If that mistake recurs,
+propose one test or type constraint before a repository-wide rule.

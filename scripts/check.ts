@@ -7,13 +7,23 @@ import { checkLanes, readHandoffs, syncDocs } from './graph.ts';
 function checkPins(root: string, docs: string[]): string[] {
   const lineage = join(root, 'LINEAGE.md');
   if (!existsSync(lineage)) return [];
-  const pinned = [...readFileSync(lineage, 'utf8').matchAll(/\/(?:tree|blob)\/([0-9a-f]{40})/g)].map(match => match[1]);
-  const upstream = /github\.com\/(?:mattpocock\/skills|cursor\/plugins|humanlayer\/skills|emilkowalski\/skills)\/(?:blob|tree)\/([0-9a-f]+)/g;
+  const pinned = new Map<string, Set<string>>();
+  for (const match of readFileSync(lineage, 'utf8').matchAll(/github\.com\/([^/\s]+\/[^/\s]+)\/(?:tree|blob)\/([0-9a-f]{40})/gi)) {
+    const repo = match[1].toLowerCase();
+    const shas = pinned.get(repo) ?? new Set<string>();
+    shas.add(match[2].toLowerCase());
+    pinned.set(repo, shas);
+  }
+  const upstream = /github\.com\/(mattpocock\/skills|cursor\/plugins|humanlayer\/skills|emilkowalski\/skills)\/(?:blob|tree)\/([^/\s)#?]+)/gi;
   const errors: string[] = [];
   for (const doc of docs) {
     if (!existsSync(join(root, doc))) continue;
-    for (const match of readFileSync(join(root, doc), 'utf8').matchAll(upstream))
-      if (!pinned.some(sha => sha.startsWith(match[1]))) errors.push(`${doc}: upstream link ${match[0]} is not a revision pinned in LINEAGE.md`);
+    for (const match of readFileSync(join(root, doc), 'utf8').matchAll(upstream)) {
+      const repo = match[1].toLowerCase();
+      const ref = match[2].toLowerCase();
+      if (!/^[0-9a-f]{7,40}$/i.test(ref) || ![...(pinned.get(repo) ?? [])].some(sha => sha.startsWith(ref)))
+        errors.push(`${doc}: upstream link ${match[0]} is not a revision pinned in LINEAGE.md`);
+    }
   }
   return errors;
 }
@@ -149,8 +159,14 @@ export function validate(root: string): string[] {
 
 function readJson(root: string, path: string, errors: string[]): unknown {
   if (!existsSync(join(root, path))) return undefined;
-  try { return JSON.parse(readFileSync(join(root, path), 'utf8')); }
+  let value: unknown;
+  try { value = JSON.parse(readFileSync(join(root, path), 'utf8')); }
   catch { errors.push(`${path}: invalid JSON`); return undefined; }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    errors.push(`${path}: expected JSON object`);
+    return undefined;
+  }
+  return value;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

@@ -6,11 +6,10 @@ collection of projects, archive or unrelated checkout.
 
 ## Phase 0: establish a trustworthy baseline
 
-1. Confirm the target root, branch and ownership. Require a clean starting
-   tree for a new transformation and an isolated work branch. Don't stash,
-   discard, commit or move the user's changes to get there; if the tree is
-   dirty or no isolated branch is possible, report the state and ask before
-   proceeding.
+1. Confirm the target root, branch and ownership. Require a clean starting tree
+   for a new transformation and an isolated work branch. Don't stash, discard,
+   commit or move the user's changes to get there; if either is missing, report
+   the state and ask.
 2. Inspect build configuration and CI. Run the project's actual build,
    type, lint and test gates. Record revision, commands, exit statuses and
    known coverage gaps. Stop on failure or an unavailable required gate.

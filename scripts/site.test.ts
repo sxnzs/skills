@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { listSkills } from './graph.ts';
-import { buildSite } from './site.ts';
+import { buildSite, extractCatalogSection } from './site.ts';
 
 test('Skill Atlas serves the portable catalog with intact directories and verifiable URLs', t => {
   const root = fileURLToPath(new URL('../', import.meta.url));
@@ -45,4 +45,23 @@ test('Skill Atlas serves the portable catalog with intact directories and verifi
   }
   assert.ok(index.includes('/skills/effect/references/SCHEMA.md'));
   assert.ok(index.includes('/skills/design/examples/motion.mjs'));
+});
+
+test('extractCatalogSection handles CRLF README files', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  const expected = extractCatalogSection(readme);
+  assert.equal(extractCatalogSection(readme.replace(/\r?\n/g, '\r\n')), expected);
+  assert.ok(expected.includes('| [effect](docs/engineering/effect.md) |'));
+});
+
+test('extractCatalogSection throws a clear error when headings are missing', () => {
+  assert.throws(
+    () => extractCatalogSection('# README\n\n## Something else\n'),
+    /README\.md is missing expected catalog headings \(## Portable catalog \/ ## Originals\)/,
+  );
+  assert.throws(
+    () => extractCatalogSection('## Portable catalog\n\n| [effect](docs/engineering/effect.md) | example |\n'),
+    /README\.md is missing expected catalog headings/,
+  );
 });

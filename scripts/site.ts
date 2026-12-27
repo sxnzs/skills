@@ -11,6 +11,15 @@ const read = (file: string) => readFileSync(join(root, file), 'utf8');
 const title = 'Skill Atlas — Santiago Sainz';
 const repo = 'https://github.com/sxnzs/skills';
 
+export function extractCatalogSection(markdown: string): string {
+  const normalized = markdown.replace(/\r\n?/g, '\n');
+  const start = normalized.indexOf('## Portable catalog\n');
+  const end = normalized.indexOf('\n## Originals', start + '## Portable catalog\n'.length);
+  if (start === -1 || end === -1)
+    throw new Error('README.md is missing expected catalog headings (## Portable catalog / ## Originals)');
+  return normalized.slice(start + '## Portable catalog\n'.length, end);
+}
+
 export function buildSite(out: string, base: string) {
   const url = (path: string) => new URL(path, base.replace(/\/?$/, '/')).href;
   const write = (path: string, data: string | Buffer) => {
@@ -20,7 +29,7 @@ export function buildSite(out: string, base: string) {
   // Do not publish untracked scratch files, personal bundles or upstream originals.
   const tracked = execFileSync('git', ['ls-files', '-z', '--', 'skills/'], { cwd: root, encoding: 'utf8' }).split('\0');
   const entries = listSkills(root);
-  const section = read('README.md').split('## Portable catalog\n')[1].split('\n## Originals')[0];
+  const section = extractCatalogSection(read('README.md'));
   const rows = [...section.matchAll(/^\| \[([\w-]+)\]\(docs\/[\w/-]+\.md\) \| (.+) \|$/gm)];
   if (rows.length !== entries.length || new Set(rows.map(row => row[1])).size !== entries.length)
     throw new Error('Expected one example per skill in the README catalog');

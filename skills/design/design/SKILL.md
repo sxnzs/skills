@@ -6,8 +6,7 @@ description: Design and test interfaces. Use when shaping UI flows, visual style
 # Design
 
 Identify the person, task, frequency and constraints. If the audience or
-desired outcome is unsettled, run **decisions** to settle which outcome matters
-before choosing a direction.
+desired outcome is unsettled, run **decisions** before choosing a direction.
 Otherwise inspect the current product and reuse its components and tokens.
 
 Read only the branches the decision needs:
@@ -27,12 +26,12 @@ the task is evidence, not a matter of taste. Fix or exclude blocked options.
 Show the trade-off and keep viable options available if the user wants to pick.
 
 For a settled direction, skip the comparison. A design or audit request ends
-with the decision or findings, usable artifacts, checks and remaining gaps.
-When a saved design handoff is requested, record the chosen values, states and
-artifact paths in the project's existing docs before discarding disposable
-exploration. Preserve user assets. For requested implementation, apply the
-decision to production code, remove prototype switches and losing variants, and
-check the result on the real surface. Don't claim behavior you couldn't observe.
+with the decision or findings, usable artifacts, checks and remaining gaps. If
+a saved handoff is requested, record the chosen values, states and artifact
+paths in the project's existing docs before discarding disposable exploration.
+Preserve user assets. For requested implementation, apply the decision to
+production code, remove prototype switches and losing variants, and check the
+result on the real surface. Don't claim behavior you couldn't observe.
 
 ## Handoffs
 

@@ -8,8 +8,7 @@ already enforces is skipped. Report a smell only when the change introduces or
 worsens it.
 
 - **Unclear name**: the name does not say what the thing does or holds; rename
-  it to what it does or holds. If no honest name exists, the design is probably
-  muddled.
+  it. If no honest name exists, the design is probably muddled.
 - **Duplicated logic**: the same shape appears in several hunks or files of the
   change; extract it once.
 - **Feature envy**: a function mostly works with another object's data; move
@@ -28,8 +27,7 @@ worsens it.
   requirement mentions; inline them until a real need appears.
 - **Message chain**: callers walk `a.b().c().d()` and depend on structure they
   should not know; hide the walk behind one method on the entry object.
-- **Middle man**: a layer that only forwards calls; collapse it or inline the
-  forwarding.
+- **Middle man**: a layer that only forwards calls; inline it.
 - **Refused bequest**: an implementer ignores or overrides most of what it
   inherits; replace inheritance with composition.
 

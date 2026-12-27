@@ -19,7 +19,7 @@ keeps Kit's original `pr-brief` separate. This guide describes the plugin.
 
 ## Lanes
 
-Lanes trace common workflows across both automatic continuations and closing suggestions; suggestions never start work on their own.
+Common routes through the handoffs below, automatic or suggested.
 
 - **Resolve a failure**: debug → review → catch-up
 - **Test an interface**: decisions → design → review

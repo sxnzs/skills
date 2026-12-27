@@ -14,7 +14,7 @@ Summarize progress across workstreams or explain one branch. Both modes are read
 | When | Then |
 | --- | --- |
 | The reader wants to settle the open choices | suggests [decisions](../productivity/decisions.md) |
-| The finished update surfaces a defect concern or completion question | suggests [review](../engineering/review.md) |
+| The update raises a defect concern or completion question | suggests [review](../engineering/review.md) |
 
 Reached from [review](../engineering/review.md), [swarm](../engineering/swarm.md), [decisions](../productivity/decisions.md).
 <!-- handoffs:end -->

@@ -15,7 +15,7 @@ Walk through choices one at a time. Use when asked to help me decide or walk me 
 | --- | --- |
 | A decision depends on the current status or actual branch changes | runs [catch-up](../productivity/catch-up.md) |
 | A technical assumption would change the recommendation | runs [first-principles](../engineering/first-principles.md) |
-| The choice would be clearer with an interface prototype | suggests [design](../design/design.md) |
+| An interface prototype would clarify the choice | suggests [design](../design/design.md) |
 
 Reached from [api-design](../design/api-design.md), [design](../design/design.md), [bonsai](../engineering/bonsai.md), [first-principles](../engineering/first-principles.md), [simplify](../engineering/simplify.md), [swarm](../engineering/swarm.md), [catch-up](../productivity/catch-up.md).
 <!-- handoffs:end -->

@@ -8,10 +8,9 @@ same underlying facts in both views.
 - Put the scope and answer first. Label counts precisely: two matching
   lines can contain three occurrences. Label adjacent values and separate
   records so concatenation can't silently change a result.
-- Keep structured output on the machine-readable stream (stdout) with no
-  progress, ANSI color or diagnostics mixed in; preserve progress and color in
-  the human view. Preserve existing exit codes. Send diagnostics separately
-  (stderr); don't quietly turn an unreadable input into an empty result.
+- Keep structured stdout free of progress, color and diagnostics; send those to
+  stderr or the human view. Preserve existing exit codes. Don't quietly turn an
+  unreadable input into an empty result.
 - Distinguish no results, partial results and failure. If showing only the
   largest entries, state the limit and what a total includes. Provide a way
   to drill down. Never use color as the only sign of an error.
