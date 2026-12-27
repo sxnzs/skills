@@ -14,9 +14,9 @@ permission for a rewrite from a tool failure, a dirty tree or the skill name.
 
 - **Setup only.** For onboarding, a broken check, unreliable CLI results or
   recurring session friction, follow [agent setup](references/agent-setup.md).
-  Fix the named problem, demonstrate the check (or run **review** when asked to
-  verify an implemented gate) and stop. A setup request never graduates into a
-  repo-wide pass.
+  Fix the named problem, demonstrate the check and run **review** when an
+  implemented gate needs a completion check, then stop. A setup request never
+  graduates into a repo-wide pass.
 - **Whole repository.** Only an explicit request for a phased transformation
   opens [the five phases](references/transformation.md). Start by measuring
   the baseline and proposing the first phase, not by moving files.

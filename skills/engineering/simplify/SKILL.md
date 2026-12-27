@@ -1,14 +1,16 @@
 ---
 name: simplify
-description: Remove complexity without losing behavior. Use when asked to simplify code, garden as you go or clean up a diff. New API contracts use api-design.
+description: Remove complexity without losing behavior. Use when asked to simplify code, clean up a diff or clean up as you go. New API contracts use api-design.
 disable-model-invocation: true
 ---
 
 # Simplify
 
-For "garden as you go", follow [scoped gardening](references/gardening.md)
-and stop at the active change. For a broader pass, stay within the named
-scope. A request for findings never authorizes edits.
+For "garden as you go", "clean up as you go" or when the project already
+requests it, follow [scoped gardening](references/gardening.md) and stop at
+the active change. For a broader pass, stay within the named scope; if no
+scope is named, default to the current diff or ask for the boundary before
+widening. A request for findings never authorizes edits.
 
 Start from the current code and callers, even on a second pass. Establish
 what must survive: features, public entry points, error semantics, cleanup,
@@ -18,9 +20,11 @@ cancellation and timing guarantees. Losing a feature needs a product decision.
   flags, values already determined by other inputs, and local versions of
   existing library operations. Check external and dynamic callers before
   declaring anything dead. Don't recompute a historical record from live data.
-- For a large scope, separate investigations by kind of waste. Ask what
-  could disappear altogether if the visible behavior had to stay identical.
-  One owner checks candidate deletions against callers and tests.
+- For a large scope, run waste investigations sequentially inline, or as
+  parallel read-only subagents when the host supports it; keep **swarm** as a
+  post-deliverable suggestion for independent subsystems. Ask what could
+  disappear altogether if the visible behavior had to stay identical. One
+  owner verifies candidate deletions against callers and tests.
 - Trace the result through an actual use. Reject changes that shorten one
   file by exporting bookkeeping to callers or moving complexity elsewhere.
 - For requested edits, make one coherent deletion at a time and run affected

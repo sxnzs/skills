@@ -28,7 +28,8 @@ Show the trade-off and keep viable options available if the user wants to pick.
 
 For a settled direction, skip the comparison. A design or audit request ends
 with the decision or findings, usable artifacts, checks and remaining gaps.
-Record a requested handoff in the project's docs before discarding disposable
+When a saved design handoff is requested, record the chosen values, states and
+artifact paths in the project's existing docs before discarding disposable
 exploration. Preserve user assets. For requested implementation, apply the
 decision to production code, remove prototype switches and losing variants, and
 check the result on the real surface. Don't claim behavior you couldn't observe.

@@ -19,14 +19,16 @@ keeps Kit's original `pr-brief` separate. This guide describes the plugin.
 
 ## Lanes
 
+Lanes trace common workflows across both automatic continuations and closing suggestions; suggestions never start work on their own.
+
 - **Resolve a failure**: debug → review → catch-up
 - **Test an interface**: decisions → design → review
 - **Verify tooling**: bonsai → review → debug
 - **Understand an open choice**: catch-up → decisions → first-principles
-- **Brief a reviewer**: review → catch-up → decisions
-- **Remove unnecessary code**: api-design → simplify
+- **Review and brief a branch**: review → catch-up → decisions
+- **Redesign and prune code**: api-design → simplify
 - **Investigate a constraint**: swarm → first-principles → api-design
-- **Review an Effect interface**: effect → api-design → simplify
+- **Build and refine an Effect interface**: effect → api-design → simplify
 
 ## Handoffs
 

@@ -1,6 +1,6 @@
 ---
 name: effect
-description: Build and test TypeScript with Effect v4. Use when working on Effect schemas, services, layers, scheduling, streams or clients. General module design uses api-design.
+description: Build and test TypeScript with Effect v4. Use when working on Effect schemas, services, layers, config, scheduling, caching, streams, clients or lint rules. General module design uses api-design.
 ---
 
 # Effect
@@ -33,8 +33,9 @@ Don't turn an outage into an empty lookup or a missing capability into an
 apparently valid default.
 
 Keep resource ownership and cancellation visible. Retry only operations safe
-to repeat; charge every attempt to the same limits. Run the affected tests
-and typecheck against the actual package. State what remains unverified.
+to repeat; count every attempt against the same overall deadline and retry
+budget. Run the affected tests and typecheck against the actual package. State
+what remains unverified.
 
 ## Handoffs
 

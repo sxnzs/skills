@@ -1,6 +1,6 @@
 ---
 name: debug
-description: Find a proven cause and verify the fix. Use when something is broken, flaky, failing or slow, or you say debug this. Cleanup uses simplify.
+description: Find a proven cause and verify the fix. Use when something is broken, flaky, failing or slow, or the user says debug this. Cleanup uses simplify.
 ---
 
 # Debug

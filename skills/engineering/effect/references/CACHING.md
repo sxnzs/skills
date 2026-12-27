@@ -10,7 +10,8 @@ must not survive indefinitely. Use an exit-dependent expiry when successes
 and errors need different policies. Exercise overlapping lookups, expiration
 and invalidation.
 
-For resources, choose whether eviction, the last borrower leaving or application
-shutdown releases them. Consider `ScopedCache`, `RcMap` or `Pool` accordingly.
+For resources, pick the release policy explicitly: `ScopedCache` for
+eviction/invalidation, `RcMap` for last-borrower release, or `Pool` for bounded
+application-scoped reuse.
 Keep expensive client creation in a shared layer. Batch requests only when
 the resolver can match each result or error to its original caller.
