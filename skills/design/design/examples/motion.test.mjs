@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import {
   createDisclosureController,
   createSnapController,
+  startDemo,
   VelocityTracker,
 } from './motion.mjs';
 
@@ -244,4 +245,280 @@ test('keyboard arrows use the same snap commit path', () => {
   assert.equal(motions[1].to, 200);
   assert.equal(controller.key('ArrowLeft'), true);
   assert.equal(motions[2].to, 100);
+});
+
+test('unsupported keys do not cancel an active drag or stop motion', () => {
+  let stops = 0;
+  let cancels = 0;
+  const controller = createSnapController({
+    snapPoints: [0, 100, 200],
+    initial: 0,
+    stopMotion: () => { stops += 1; },
+    onCancel: () => { cancels += 1; },
+  });
+
+  controller.pointerDown({ pointerId: 1, position: 0, timeMs: 0, grabOffset: 0 });
+  controller.pointerMove({ pointerId: 1, position: 50, timeMs: 20 });
+  stops = 0;
+  assert.equal(controller.key('Tab'), false);
+  assert.equal(controller.getState().pointerId, 1);
+  assert.equal(controller.getState().position, 50);
+  assert.equal(stops, 0);
+  assert.equal(cancels, 0);
+});
+
+test('disclosure restores committed state on play throw and finish rejection', async () => {
+  const applied = [];
+  const errors = [];
+  const deferred = deferredAnimations();
+  let shouldThrow = true;
+  const controller = createDisclosureController({
+    initial: 'closed',
+    apply: (event) => applied.push(event),
+    onError: (err, info) => errors.push({ err, info }),
+    play: (options) => {
+      if (shouldThrow) throw new Error('play failed');
+      return deferred.play(options);
+    },
+  });
+
+  controller.setOpen(true);
+  assert.equal(controller.getState().target, 'closed');
+  assert.equal(applied.at(-1).visible, false);
+  assert.equal(applied.at(-1).reason, 'play-error');
+  assert.equal(errors.length, 1);
+
+  shouldThrow = false;
+  controller.setOpen(true);
+  deferred.records[0].fail(new Error('animation failed'));
+  await flush();
+  assert.equal(controller.getState().target, 'closed');
+  assert.equal(controller.getState().animating, false);
+  assert.equal(applied.at(-1).visible, false);
+  assert.equal(applied.at(-1).reason, 'error');
+  assert.equal(errors.length, 2);
+});
+
+test('demo drag with nonzero grabOffset reaches maxPosition and cleans up on destroy', () => {
+  const listeners = (target) => {
+    const map = new Map();
+    target.addEventListener = (type, fn) => {
+      const list = map.get(type) ?? [];
+      list.push(fn);
+      map.set(type, list);
+    };
+    target.removeEventListener = (type, fn) => {
+      map.set(type, (map.get(type) ?? []).filter((x) => x !== fn));
+    };
+    target.dispatch = (type, event) => {
+      for (const fn of map.get(type) ?? []) fn(event);
+    };
+    return map;
+  };
+  const makeEl = (extra = {}) => {
+    const el = {
+      style: {},
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      animate: () => ({ finished: Promise.resolve(), cancel() {}, commitStyles() {} }),
+      ...extra,
+    };
+    listeners(el);
+    return el;
+  };
+  const panel = makeEl({ hidden: true });
+  const toggle = makeEl();
+  const track = makeEl({ clientWidth: 240, getBoundingClientRect: () => ({ left: 10 }) });
+  const thumb = makeEl({ offsetWidth: 32, offsetLeft: 4 });
+  const status = makeEl({ textContent: '' });
+  const view = {
+    getComputedStyle: (el) => ({
+      opacity: el.style.opacity || '1',
+      transform: el.style.transform || 'none',
+    }),
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const doc = {
+    defaultView: view,
+    querySelector: (sel) => ({ '[data-details]': panel, '[data-toggle]': toggle, '[data-track]': track, '[data-thumb]': thumb, '[data-status]': status }[sel]),
+  };
+
+  const demo = startDemo(doc);
+  // maxPosition = 240 - 32 - 8 = 200; grab thumb center (+16px) and drag to right end (216px)
+  thumb.dispatch('pointerdown', { pointerId: 1, clientX: 10 + 16, timeStamp: 0, preventDefault() {} });
+  thumb.dispatch('pointermove', { pointerId: 1, clientX: 10 + 216, timeStamp: 50 });
+  assert.equal(demo.snap.getState().position, 200);
+  thumb.dispatch('pointerup', { pointerId: 1, clientX: 10 + 216, timeStamp: 60 });
+  assert.equal(demo.snap.getState().committed, 200);
+  assert.equal(thumb.attrs['aria-valuenow'], '100');
+
+  demo.destroy();
+  assert.equal(demo.snap.getState().destroyed, true);
+});
+
+test('VelocityTracker accepts one-dimensional sample(x, timeMs) calls', () => {
+  const tracker = new VelocityTracker({ pauseMs: 120 });
+  assert.equal(tracker.sample(0, 0), true);
+  assert.equal(tracker.sample(20, 100), true);
+  assert.deepEqual(tracker.velocity(), {
+    x: 200,
+    y: 0,
+    unit: 'px/s',
+    sampleCount: 2,
+  });
+});
+
+test('onMotionCancel pairs started motion on interruption and destroy', async () => {
+  const fake = deferredAnimations();
+  const started = [];
+  const canceled = [];
+  const ended = [];
+  const controller = createDisclosureController({
+    play: fake.play,
+    onMotionStart: (info) => started.push(info),
+    onMotionEnd: (info) => ended.push(info),
+    onMotionCancel: (info) => canceled.push(info),
+  });
+
+  controller.setOpen(true);
+  controller.setOpen(false);
+  assert.deepEqual(canceled.map(({ token, reason }) => ({ token, reason })), [
+    { token: 1, reason: 'interrupt' },
+  ]);
+
+  fake.records[1].finish();
+  await flush();
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].token, 2);
+
+  controller.setOpen(true);
+  controller.destroy();
+  assert.deepEqual(canceled.map(({ token, reason }) => ({ token, reason })), [
+    { token: 1, reason: 'interrupt' },
+    { token: 3, reason: 'destroy' },
+  ]);
+  assert.equal(started.length, 3);
+});
+
+test('onMotionCancel reports reduced-motion commit and finish failure', async () => {
+  const fake = deferredAnimations();
+  const canceled = [];
+  const controller = createDisclosureController({
+    play: fake.play,
+    onMotionCancel: (info) => canceled.push({ token: info.token, reason: info.reason }),
+  });
+  controller.setOpen(true);
+  controller.setReducedMotion(true);
+  assert.deepEqual(canceled, [{ token: 1, reason: 'reduced-motion' }]);
+  assert.equal(controller.getState().logical, 'open');
+
+  const failing = deferredAnimations();
+  const failedMotions = [];
+  const failingController = createDisclosureController({
+    play: failing.play,
+    onMotionCancel: (info) => failedMotions.push({ token: info.token, reason: info.reason }),
+  });
+  failingController.setOpen(true);
+  failing.records[0].fail(new Error('animation failed'));
+  await flush();
+  assert.deepEqual(failedMotions, [{ token: 1, reason: 'error' }]);
+  assert.equal(failingController.getState().logical, 'closed');
+  assert.equal(failingController.getState().animating, false);
+});
+
+test('callback errors are contained and reported through onError', async () => {
+  const fake = deferredAnimations();
+  const errors = [];
+  const ended = [];
+  const controller = createDisclosureController({
+    play: fake.play,
+    apply: (change) => {
+      if (change.reason === 'start') throw new Error('start apply failed');
+      if (change.reason === 'finish') throw new Error('finish apply failed');
+    },
+    onMotionStart: () => { throw new Error('motion start failed'); },
+    onStateChange: () => { throw new Error('state change failed'); },
+    onMotionEnd: (info) => {
+      ended.push(info);
+      throw new Error('motion end failed');
+    },
+    onError: (error, info) => errors.push({ message: error.message, phase: info.phase }),
+  });
+
+  assert.doesNotThrow(() => controller.setOpen(true));
+  assert.equal(controller.getState().animating, true);
+  fake.records[0].finish();
+  await flush();
+
+  assert.equal(controller.getState().logical, 'open');
+  assert.equal(controller.getState().animating, false);
+  assert.equal(ended.length, 1);
+  assert.deepEqual(errors.map(({ phase }) => phase), [
+    'apply',
+    'motion-start',
+    'apply',
+    'state-change',
+    'motion-end',
+  ]);
+});
+
+test('onMotionCancel callback errors are contained during interruption', () => {
+  const fake = deferredAnimations();
+  const errors = [];
+  const controller = createDisclosureController({
+    play: fake.play,
+    onMotionCancel: () => { throw new Error('cancel callback failed'); },
+    onError: (error, info) => errors.push({ message: error.message, phase: info.phase }),
+  });
+  controller.setOpen(true);
+  assert.doesNotThrow(() => controller.setOpen(false));
+  assert.deepEqual(errors.map(({ message, phase }) => ({ message, phase })), [
+    { message: 'cancel callback failed', phase: 'motion-cancel' },
+  ]);
+  assert.equal(controller.getState().animating, true);
+});
+
+test('interrupted playback emits one apply for the captured presentation', () => {
+  const fake = deferredAnimations();
+  const applied = [];
+  const controller = createDisclosureController({
+    play: fake.play,
+    apply: (change) => applied.push(change),
+  });
+
+  controller.setOpen(true);
+  const countAfterStart = applied.length;
+  controller.setOpen(false);
+
+  const interruptionApplies = applied.slice(countAfterStart);
+  assert.equal(interruptionApplies.length, 1);
+  assert.equal(interruptionApplies[0].reason, 'start');
+  assert.equal(interruptionApplies[0].target, 'closed');
+  assert.equal(interruptionApplies[0].presentation.opacity, 0);
+});
+
+test('snap points and initial normalize numeric strings and reject invalid values', () => {
+  const positions = [];
+  const controller = createSnapController({
+    snapPoints: ['50', null, '', '   ', true, 100],
+    initial: '100',
+    setPosition: (value, change) => positions.push({ value, reason: change.reason }),
+  });
+
+  assert.deepEqual(controller.getState().snapPoints, [50, 100]);
+  assert.equal(controller.getState().position, 100);
+  assert.equal(controller.getState().committed, 100);
+  assert.deepEqual(positions[0], { value: 100, reason: 'initial' });
+
+  const fallback = createSnapController({
+    snapPoints: [50, 100],
+    initial: '',
+  });
+  assert.equal(fallback.getState().position, 50);
+  assert.throws(
+    () => createSnapController({ snapPoints: [null, '', true] }),
+    /snapPoints must contain a number/,
+  );
 });

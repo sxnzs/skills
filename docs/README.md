@@ -55,6 +55,7 @@ flowchart LR
     decisions[decisions]
   end
   api_design --> first_principles
+  design --> decisions
   bonsai --> first_principles
   bonsai --> review
   debug --> first_principles
@@ -67,7 +68,7 @@ flowchart LR
 | Skill | Runs | Suggests |
 | --- | --- | --- |
 | [api-design](design/api-design.md) | first-principles | simplify, effect, decisions, swarm |
-| [design](design/design.md) | – | decisions, debug, review |
+| [design](design/design.md) | decisions | debug, review |
 | [bonsai](engineering/bonsai.md) | first-principles, review | decisions, debug, simplify |
 | [debug](engineering/debug.md) | first-principles, review | api-design, bonsai |
 | [effect](engineering/effect.md) | first-principles | api-design, simplify |

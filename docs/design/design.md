@@ -20,7 +20,7 @@ Start with the user's task and the smallest surface where the alternatives diffe
 
 | When | Then |
 | --- | --- |
-| A user preference or audience choice blocks the design | suggests [decisions](../productivity/decisions.md) |
+| A user preference or audience choice blocks the design | runs [decisions](../productivity/decisions.md) |
 | A reproducible defect needs diagnosis | suggests [debug](../engineering/debug.md) |
 | A delivered interface needs verification | suggests [review](../engineering/review.md) |
 

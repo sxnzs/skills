@@ -30,17 +30,15 @@
         inset-block: .25rem;
         left: .25rem;
         width: 2rem;
-        border: 0;
+        border: 2px solid color-mix(in srgb, CanvasText 55%, transparent);
         border-radius: 50%;
-        background: #7aa2f7;
+        background: #2f5fd0;
         cursor: grab;
         touch-action: none;
       }
+      [data-thumb]:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
       [data-thumb]:active { cursor: grabbing; }
       [data-status] { display: block; min-height: 1.5em; color: color-mix(in srgb, CanvasText 72%, Canvas); }
-      @media (prefers-reduced-motion: reduce) {
-        [data-details], [data-thumb] { transition: none; }
-      }
     </style>
   </head>
   <body>
@@ -54,21 +52,20 @@
         <p>A stale close callback cannot hide this content after it has been reopened. Turn on your operating system's reduced-motion setting to check the same logical state without waiting for animation playback.</p>
       </section>
 
-      <label for="snap">Snap control</label>
+      <span id="snap-label">Snap control</span>
       <div data-track>
-        <button
+        <div
           id="snap"
           data-thumb
-          type="button"
           role="slider"
-          aria-label="Snap position"
+          aria-labelledby="snap-label"
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow="0"
           tabindex="0"
-        ></button>
+        ></div>
       </div>
-      <output data-status aria-live="polite">Ready.</output>
+      <output data-status>Ready.</output>
     </main>
     <script type="module" src="./motion.mjs"></script>
   </body>

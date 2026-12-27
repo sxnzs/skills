@@ -6,7 +6,8 @@ description: Design and test interfaces. Use when shaping UI flows, visual style
 # Design
 
 Identify the person, task, frequency and constraints. If the audience or
-desired outcome is unsettled, ask which outcome matters before choosing a direction.
+desired outcome is unsettled, run **decisions** to settle which outcome matters
+before choosing a direction.
 Otherwise inspect the current product and reuse its components and tokens.
 
 Read only the branches the decision needs:
@@ -29,8 +30,8 @@ For a settled direction, skip the comparison. A design or audit request ends
 with the decision or findings, usable artifacts, checks and remaining gaps.
 Record a requested handoff in the project's docs before discarding disposable
 exploration. Preserve user assets. For requested implementation, apply the
-decision to production code, leave prototype switches behind and check the
-result on the real surface. Don't claim behavior you couldn't observe.
+decision to production code, remove prototype switches and losing variants, and
+check the result on the real surface. Don't claim behavior you couldn't observe.
 
 ## Handoffs
 
@@ -39,6 +40,6 @@ short of it, then it is only suggested. **suggest** names it in one closing line
 once the deliverable is final and never continues unasked. A missing skill never
 blocks; do the work inline.
 
-- A user preference or audience choice blocks the design → suggest **decisions**
+- A user preference or audience choice blocks the design → run **decisions**
 - A reproducible defect needs diagnosis → suggest **debug**
 - A delivered interface needs verification → suggest **review**

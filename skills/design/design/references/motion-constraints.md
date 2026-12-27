@@ -9,7 +9,7 @@ Use these as decision criteria, not universal style constants.
 - Favor transform and opacity when they express the desired effect without
   repeated layout or expensive painting. Other properties can be justified;
   measure the real interaction instead of claiming compositor performance from
-  syntax alone. Avoid reading layout repeatedly after writing styles in a frame.
+  syntax alone. Avoid interleaving layout reads and style writes within a frame.
 - Small state changes generally need less time than large spatial movements.
   Treat roughly 150–250 ms as a starting experiment for an occasional small
   transition, not a requirement. Repeated actions may need less or no motion.
@@ -19,14 +19,15 @@ Use these as decision criteria, not universal style constants.
   bounce is not a default. Exits can finish sooner when no new content needs
   to be tracked. A stagger should clarify ordering, not delay access to controls.
 - Keep origins meaningful. A popover anchored to a trigger should visually
-  connect to it; a centered modal has a different origin. Avoid growing content
+  connect to it; a centered modal has a different origin. Avoid growing elements
   from zero size when a small positional or opacity change conveys the state.
 - Respect reduced-motion preferences. Remove unnecessary travel, oscillation
   and parallax while retaining understandable state feedback. Provide an
   immediate transition when needed; essential information must remain available.
-- Gate hover-specific effects on an input that supports hover. Touch and keyboard
-  users need equivalent feedback and task access. Keep focus visible throughout
-  movement and do not make animation completion a prerequisite for interaction.
+- Gate hover-specific effects behind inputs that support hover. Touch and
+  keyboard users need equivalent feedback and task access. Keep focus visible
+  throughout movement and do not make animation completion a prerequisite for
+  interaction.
 
 Watch for delayed callbacks overwriting newer state, unmount races, off-screen
 animations continuing unnecessarily and transitions that reset after every render.

@@ -6,13 +6,17 @@ description: Find a proven cause and verify the fix. Use when something is broke
 # Debug
 
 Get one fast check that fails on the reported symptom. Run it before
-editing. If there is no failing test, choose a [feedback loop](references/feedback-loops.md)
-that reaches the same path. For intermittent failures, increase the failure
-rate or force the ordering. For latency, fix the input and record a baseline.
+editing. If no failing test reaches the symptom — or you need a tighter loop,
+including for flaky, slow, bisectable or human-in-the-loop failures — choose a
+[feedback loop](references/feedback-loops.md). For intermittent failures,
+increase the failure rate or force the ordering, and record the rate so a fix
+can be judged against it. For latency, pin the input, record a baseline and
+re-measure after the repair.
 
 Match the request: diagnosis-only work ends with evidence and a proposed repair;
-change code when a fix is requested. Keep credential stores out of reads and
-redact secret values in traces, fixtures and reports.
+change code when a fix is requested, and treat that request as including its
+verification pass. Keep credential stores out of reads and redact secret values
+in traces, fixtures and reports.
 
 - Trace one failing input from entry to result. For a tool chain, replay
   the same input directly and through the wrapper. Find the first difference
@@ -28,26 +32,29 @@ redact secret values in traces, fixtures and reports.
   artifact you find — commit, branch, ticket — against the current code; a
   reverted fix marks where the last attempt failed.
 - If reproduction is blocked, inspect what is available and continue safe,
-  useful investigation. State what is missing and what would settle it. Ask for
-  the smallest human action or observation needed. Keep an unproven hypothesis
-  out of production code; do not call a likely cause confirmed or claim a fix
-  was verified without observing the symptom resolve.
+  useful investigation. List what was tried, state what is missing and what
+  would settle it, and ask for the smallest human action or observation needed.
+  Keep an unproven hypothesis out of production code; label conclusions
+  unconfirmed and do not claim a fix was verified without observing the symptom
+  resolve.
 - For an authorized repair, fix the causal boundary supported by the evidence
   within the requested scope. Check other occurrences
   of the proven pattern before declaring it resolved. Preserve unrelated work.
-  Tag temporary instrumentation with a unique marker and remove every tagged
-  line and throwaway harness before finishing.
+  Tag temporary instrumentation with a unique marker so it can be removed
+  cleanly after verification.
 - Re-run the original reproduction and the required repository checks. Use a
   regression check that fails on the old behavior and passes on the repair when
   a meaningful seam exists. Confirm it fails for the reported defect, rather
   than a broken fixture, compilation error or unrelated assertion. Assert the
   observable result independently of the implementation under test, then also
-  re-run the original unminimized scenario.
+  re-run the original unminimized scenario. After the final re-runs pass, remove
+  every tagged instrumentation line and throwaway harness, then search for the
+  marker to confirm none remain.
 - Match additional testing to the changed behavior. An existing check or a
   recorded manual interaction can be sufficient; if an automated regression
   cannot cover the real pattern, explain the remaining coverage gap. When no
-  seam can reach the real pattern, that is itself a finding; name it, and use
-  **api-design** if the structure should change.
+  seam can reach the real pattern, that is itself a finding; name it and
+  suggest **api-design** under Handoffs below.
 
 Carry an authorized fix through verification without stopping to announce the
 next probe or offer to continue; stop for a blocker only the user can clear.

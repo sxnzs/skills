@@ -8,7 +8,9 @@ collection of projects, archive or unrelated checkout.
 
 1. Confirm the target root, branch and ownership. Require a clean starting
    tree for a new transformation and an isolated work branch. Don't stash,
-   discard, commit or move the user's changes to get there.
+   discard, commit or move the user's changes to get there; if the tree is
+   dirty or no isolated branch is possible, report the state and ask before
+   proceeding.
 2. Inspect build configuration and CI. Run the project's actual build,
    type, lint and test gates. Record revision, commands, exit statuses and
    known coverage gaps. Stop on failure or an unavailable required gate.
@@ -48,9 +50,10 @@ Don't relax checks or hide violations to advance.
    non-obvious constraints. Gate: exercise affected behavior, run dead-code
    checks where available and pass the full suite.
 4. **Runtime proof.** Use the [verification loop](verification-loop.md) for
-   one real user path. Include a negative control and leave inspectable
-   evidence. Gate: run twice from clean fixtures, inspect both outputs and
-   verify cleanup. An exit code alone doesn't prove an artifact is usable.
+   at least one real user path and a feature-map entry for each feature this
+   phase touches. Leave inspectable evidence. Gate: run twice from clean
+   fixtures, inspect both outputs and verify cleanup. An exit code alone
+   doesn't prove an artifact is usable.
 5. **Instructions.** Remove only advice now enforced by demonstrated checks.
    Retain intent, project-specific exceptions, authorization boundaries and
    working command pointers. Gate: follow the revised instructions from a

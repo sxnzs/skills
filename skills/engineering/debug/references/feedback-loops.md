@@ -7,11 +7,9 @@ temporary harness when nothing existing does.
 - **Existing test seam.** A failing unit, integration or end-to-end test at the
   level that actually reaches the defect.
 - **Request or CLI replay.** A scripted HTTP call against a dev server, or a CLI
-  run on a fixture compared with known-good output.
-  For example, give `bgrep -c -F retry -` one line containing the word twice.
-  Expect one matching line, not two occurrences. A clean miss exits 1;
-  a missing input exits above 1. If the host collapses these into the same
-  empty response, check the adapter before patching the search engine.
+  run on a fixture compared with known-good output. Compare the adapter's
+  status handling too: if a wrapper collapses a clean miss and an error into the
+  same empty response, fix the adapter before patching the code under test.
 - **Browser automation.** A headless script that performs the user's steps and
   asserts on the DOM, console or network.
 - **Captured input replay.** Save a real payload, event log or trace, redacted,
@@ -39,13 +37,11 @@ flaky loop invites guessing.
 
 ## Intermittent failures
 
-Aim for a higher reproduction rate, not a perfect repro: repeat the trigger many
-times, run in parallel, add load, or widen a race window with deliberate delays.
-Record the rate so a fix can be judged against it.
+To raise the failure rate, repeat the trigger many times, run in parallel, add
+load, or widen a race window with deliberate delays.
 
 ## When no loop is possible
 
-Say so, list what was tried, and ask for the smallest unblocker: access to the
-reproducing environment, a redacted artifact (HAR, log, core dump, timestamped
-recording) or permission for temporary instrumentation. Continue safe
-investigation meanwhile, and label conclusions as unconfirmed.
+Usable unblockers include access to the reproducing environment, a redacted
+artifact (HAR, log, core dump, timestamped recording) or permission for
+temporary instrumentation.

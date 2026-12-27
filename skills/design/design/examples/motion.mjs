@@ -24,15 +24,29 @@ function normalizeDisclosureState(value) {
 }
 
 function isAbortError(error) {
-  return error && (error.name === 'AbortError' || error.code === 20);
+  return Boolean(error && (error.name === 'AbortError' || error.code === 20));
 }
 
 /**
  * Coordinate imperative animation with the state that requested it.
  *
- * `play` receives `{from, to, duration, state, token}` and returns a Web
- * Animation-like object with `finished` and `cancel`. Tests can supply a
- * deterministic fake with the same shape.
+ * The controller separates committed `logical` state from the latest requested
+ * `target`, using a monotonic token to reject stale completions. In reduced
+ * motion, state commits synchronously without calling `play`.
+ *
+ * @param {object} [options]
+ * @param {'open'|'closed'|boolean} [options.initial='closed'] Initial state; `'open'` or `true` open the disclosure.
+ * @param {boolean} [options.reducedMotion=false] Commit state changes without playback when true.
+ * @param {number} [options.duration=180] Duration passed to `play`.
+ * @param {() => ({opacity: number, transform: string}|null)} [options.capture] Read the presented frame before interrupting playback. Returning `null` or throwing falls back to the committed frame.
+ * @param {(change: {state: string, target: string, presentation: {opacity: number, transform: string}, visible: boolean, reason: string}) => void} [options.apply] Apply a visual frame. `reason` identifies the cause, such as initial, stable, interrupt, start, finish, abort, error, play-error, reduced-motion, or a request reason.
+ * @param {(options: {from: {opacity: number, transform: string}, to: {opacity: number, transform: string}, duration: number, state: string, token: number, reason: string}) => ({finished?: Promise<unknown>, cancel?: () => void})} [options.play] Start an animation and return a Web Animation-like handle. Tests can supply a deterministic fake with the same shape.
+ * @param {(state: string, info: {reason: string, token: number}) => void} [options.onStateChange] Called after a request commits `logical`.
+ * @param {(info: {state: string, token: number, from: {opacity: number, transform: string}, to: {opacity: number, transform: string}}) => void} [options.onMotionStart] Called when playback starts; `token` matches the later end or cancel event.
+ * @param {(info: {state: string, token: number}) => void} [options.onMotionEnd] Called when an animation finishes and commits its target.
+ * @param {(info: {state: string, target: string, token: number, reason: string}) => void} [options.onMotionCancel] Called once when a started animation is interrupted, reduced-motion committed, failed, or destroyed. `token` matches the corresponding `onMotionStart`.
+ * @param {(error: unknown, info: {phase: string, token?: number, state?: string, reason?: string}) => void} [options.onError] Receives capture, cancel, play, callback, and finish errors.
+ * @returns {{getState: () => {logical: string, target: string, animating: boolean, token: number, reducedMotion: boolean, destroyed: boolean}, setOpen: (next: string|boolean, reason?: string) => object, setReducedMotion: (value: boolean) => object, destroy: () => void}}
  */
 export function createDisclosureController({
   initial = CLOSED,
@@ -44,6 +58,7 @@ export function createDisclosureController({
   onStateChange = () => {},
   onMotionStart = () => {},
   onMotionEnd = () => {},
+  onMotionCancel = () => {},
   onError = () => {},
 } = {}) {
   let logical = normalizeDisclosureState(initial);
@@ -53,8 +68,29 @@ export function createDisclosureController({
   let reduce = Boolean(reducedMotion);
   let destroyed = false;
 
+  const reportError = (error, info) => {
+    try {
+      onError(error, info);
+    } catch {
+      // Error reporting must never break the controller state machine.
+    }
+  };
+
+  const safeInvoke = (callback, args, info) => {
+    try {
+      return callback(...args);
+    } catch (error) {
+      reportError(error, info);
+      return undefined;
+    }
+  };
+
+  const emitApply = (change) => {
+    safeInvoke(apply, [change], { phase: 'apply', reason: change.reason });
+  };
+
   const stableApply = (state, reason) => {
-    apply({
+    emitApply({
       state,
       target: state,
       presentation: frameFor(state),
@@ -70,17 +106,25 @@ export function createDisclosureController({
       const value = capture();
       return value && typeof value === 'object' ? { ...value } : null;
     } catch (error) {
-      onError(error, { phase: 'capture' });
+      reportError(error, { phase: 'capture' });
       return null;
     }
   };
 
-  const cancelRecord = (record) => {
+  const cancelRecord = (record, reason) => {
     try {
       record?.animation?.cancel?.();
     } catch (error) {
       // Cancellation errors are not allowed to turn a newer request stale.
-      onError(error, { phase: 'cancel', token: record?.token });
+      reportError(error, { phase: 'cancel', token: record?.token });
+    }
+    if (record) {
+      safeInvoke(onMotionCancel, [{
+        state: logical,
+        target,
+        token: record.token,
+        reason,
+      }], { phase: 'motion-cancel', token: record.token, reason });
     }
   };
 
@@ -107,14 +151,10 @@ export function createDisclosureController({
     if (active) {
       const previous = active;
       active = null;
-      cancelRecord(previous);
-      apply({
-        state: logical,
-        target: next,
-        presentation: from ?? frameFor(logical),
-        visible: true,
-        reason: 'interrupt',
-      });
+      const cancelReason = reason === 'reduced-motion-change'
+        ? 'reduced-motion'
+        : 'interrupt';
+      cancelRecord(previous, cancelReason);
     }
 
     // Reversing toward the committed state still needs playback from the
@@ -125,16 +165,32 @@ export function createDisclosureController({
     }
 
     if (reduce) {
+      if (interrupted) {
+        // Reduced-motion commits skip playback, so establish the captured
+        // interruption frame before synchronously committing the target.
+        emitApply({
+          state: logical,
+          target: next,
+          presentation: from ?? frameFor(logical),
+          visible: true,
+          reason: 'interrupt',
+        });
+      }
       logical = next;
       stableApply(logical, 'reduced-motion');
-      onStateChange(logical, { reason: 'reduced-motion', token });
+      safeInvoke(onStateChange, [logical, { reason: 'reduced-motion', token }], {
+        phase: 'state-change',
+        token,
+      });
       return stateSnapshot();
     }
 
     const start = from ?? frameFor(logical);
     // Make an opening surface available before playback starts, and keep a
-    // closing surface visible until its latest request actually commits.
-    apply({
+    // closing surface visible until its latest request actually commits. This
+    // also establishes the captured frame after an interruption, without a
+    // duplicate interrupt apply on the playback path.
+    emitApply({
       state: logical,
       target: next,
       presentation: start,
@@ -152,13 +208,14 @@ export function createDisclosureController({
         reason,
       });
     } catch (error) {
-      onError(error, { phase: 'play', token, state: next });
+      target = logical;
+      stableApply(logical, 'play-error');
+      reportError(error, { phase: 'play', token, state: next });
       return stateSnapshot();
     }
 
     const record = { animation, token, target: next };
     active = record;
-    onMotionStart({ state: next, token, from: start, to: frameFor(next) });
 
     Promise.resolve(animation?.finished ?? Promise.resolve()).then(
       () => {
@@ -175,8 +232,14 @@ export function createDisclosureController({
         active = null;
         logical = next;
         stableApply(logical, 'finish');
-        onStateChange(logical, { reason: 'finish', token });
-        onMotionEnd({ state: logical, token });
+        safeInvoke(onStateChange, [logical, { reason: 'finish', token }], {
+          phase: 'state-change',
+          token,
+        });
+        safeInvoke(onMotionEnd, [{ state: logical, token }], {
+          phase: 'motion-end',
+          token,
+        });
       },
       (error) => {
         if (
@@ -188,11 +251,28 @@ export function createDisclosureController({
           return;
         }
         active = null;
-        if (!isAbortError(error)) {
-          onError(error, { phase: 'finish', token, state: next });
+        const abort = isAbortError(error);
+        const errorReason = abort ? 'abort' : 'error';
+        safeInvoke(onMotionCancel, [{
+          state: logical,
+          target,
+          token,
+          reason: errorReason,
+        }], { phase: 'motion-cancel', token, reason: errorReason });
+        target = logical;
+        stableApply(logical, errorReason);
+        if (!abort) {
+          reportError(error, { phase: 'finish', token, state: next });
         }
       },
     );
+
+    safeInvoke(onMotionStart, [{
+      state: next,
+      token,
+      from: start,
+      to: frameFor(next),
+    }], { phase: 'motion-start', token });
 
     return stateSnapshot();
   }
@@ -213,7 +293,7 @@ export function createDisclosureController({
     serial += 1;
     const record = active;
     active = null;
-    cancelRecord(record);
+    cancelRecord(record, 'destroy');
   }
 
   return {
@@ -244,7 +324,11 @@ export class VelocityTracker {
     this.samples = [];
   }
 
-  sample(x, y = 0, timeMs) {
+  sample(x, y, timeMs) {
+    if (timeMs === undefined) {
+      timeMs = y;
+      y = 0;
+    }
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(timeMs)) {
       return false;
     }
@@ -281,12 +365,43 @@ function finiteOr(value, fallback) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+function finiteNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 /**
  * Manage a one-dimensional draggable control with snap points.
  *
  * Pointer callbacks use local pixels and event timestamps in milliseconds.
  * `animateTo` receives release velocity in the same explicit `px/s` unit as
  * `VelocityTracker`. Keyboard actions use the exact same snap/commit path.
+ *
+ * Snap points and `initial` accept finite numbers or numeric strings; `null`,
+ * booleans, empty/whitespace strings, and non-finite values are rejected.
+ *
+ * @param {object} [options]
+ * @param {Array<number|string>} [options.snapPoints=[0, 1]] Snap positions; at least one valid finite value is required.
+ * @param {number|string} [options.initial=snapPoints[0]] Starting position, snapped to the nearest point; invalid input falls back to the first snap point.
+ * @param {number} [options.pauseMs=120] Sample gap in milliseconds that resets velocity tracking.
+ * @param {number} [options.projectionMs=140] Milliseconds of velocity projected after release before choosing a snap point.
+ * @param {(position: number, info: {reason: string}) => void} [options.setPosition] Apply a position update. `reason` is initial, drag, release, cancel, keyboard, resize, or a pointer-cancel reason.
+ * @param {(motion: {from: number, to: number, velocity: {x: number, y: number, unit: 'px/s', sampleCount: number}, reason: string, key?: string}) => void} [options.animateTo] Animate to a committed snap target after release or keyboard navigation.
+ * @param {(info: {position: number}) => void} [options.stopMotion] Stop active host motion; `position` is the latest presented position when readable.
+ * @param {() => (number|null)} [options.readPosition] Read the currently presented pixel position, or return `null` when unavailable.
+ * @param {(pointerId: number) => void} [options.capturePointer] Capture pointer input when a drag starts.
+ * @param {(pointerId: number) => void} [options.releasePointer] Release pointer input once when a drag ends.
+ * @param {(commit: {from: number, to: number, velocity: object, reason: string, key?: string}) => void} [options.onCommit] Called after a release or keyboard action commits a snap target and calls `animateTo`.
+ * @param {(cancel: {from: number, to: number, reason: string}) => void} [options.onCancel] Called when an active drag is cancelled and the committed snap is restored.
+ * @returns {{getState: () => {position: number, committed: number, pointerId: (number|null), snapPoints: number[], destroyed: boolean}, pointerDown: (args?: {pointerId: number, position?: number, timeMs?: number, grabOffset?: number}) => boolean, pointerMove: (args?: {pointerId: number, position?: number, timeMs?: number}) => boolean, pointerUp: (args?: {pointerId: number, position?: number, timeMs?: number}) => {handled: boolean, from?: number, to?: number, velocity?: object, reason?: string}, pointerCancel: (args?: {pointerId: number, reason?: string}) => boolean, lostPointerCapture: (args?: {pointerId: number}) => boolean, key: (keyValue: string) => boolean, setSnapPoints: (nextSnapPoints: Array<number|string>) => void, destroy: () => void}}
+ *
+ * `setSnapPoints` re-parses the points while preserving the committed
+ * position's fractional placement between the old minimum and maximum, then
+ * updates the displayed position with reason `resize` unless a drag is active.
  */
 export function createSnapController({
   snapPoints = [0, 1],
@@ -302,18 +417,22 @@ export function createSnapController({
   onCommit = () => {},
   onCancel = () => {},
 } = {}) {
-  const points = [...new Set(snapPoints.map(Number))]
-    .filter(Number.isFinite)
-    .sort((a, b) => a - b);
-  if (points.length === 0) throw new RangeError('snapPoints must contain a number');
-  const min = points[0];
-  const max = points[points.length - 1];
+  const parsePoints = (raw) => {
+    const parsed = [...new Set(
+      raw.map(finiteNumber).filter((value) => value !== null),
+    )].sort((a, b) => a - b);
+    if (parsed.length === 0) throw new RangeError('snapPoints must contain a number');
+    return parsed;
+  };
+  let points = parsePoints(snapPoints);
+  let min = points[0];
+  let max = points[points.length - 1];
   const nearest = (value) => points.reduce((best, point) => (
     Math.abs(point - value) < Math.abs(best - value) ? point : best
   ), points[0]);
   const clamp = (value) => Math.min(max, Math.max(min, value));
 
-  let position = nearest(finiteOr(initial, min));
+  let position = nearest(finiteNumber(initial) ?? min);
   let committed = position;
   let pointer = null;
   let destroyed = false;
@@ -402,6 +521,14 @@ export function createSnapController({
 
   function key(keyValue) {
     if (destroyed) return false;
+    if (
+      keyValue !== 'Home' &&
+      keyValue !== 'End' &&
+      keyValue !== 'ArrowLeft' &&
+      keyValue !== 'ArrowRight'
+    ) {
+      return false;
+    }
     if (pointer) pointerCancel({ pointerId: pointer.id, reason: 'keyboard' });
     stopCurrentMotion();
     const current = position;
@@ -410,10 +537,8 @@ export function createSnapController({
     else if (keyValue === 'End') to = max;
     else if (keyValue === 'ArrowLeft') {
       to = [...points].reverse().find((point) => point < current - 0.0001) ?? min;
-    } else if (keyValue === 'ArrowRight') {
-      to = points.find((point) => point > current + 0.0001) ?? max;
     } else {
-      return false;
+      to = points.find((point) => point > current + 0.0001) ?? max;
     }
     const from = current;
     const velocity = { x: 0, y: 0, unit: 'px/s', sampleCount: 0 };
@@ -422,6 +547,20 @@ export function createSnapController({
     animateTo({ from, to, velocity, reason: 'keyboard', key: keyValue });
     onCommit({ from, to, velocity, reason: 'keyboard', key: keyValue });
     return true;
+  }
+
+  function setSnapPoints(nextSnapPoints) {
+    if (destroyed) return;
+    const oldSpan = max - min;
+    const fraction = oldSpan > 0 ? (committed - min) / oldSpan : 0;
+    points = parsePoints(nextSnapPoints);
+    min = points[0];
+    max = points[points.length - 1];
+    committed = nearest(min + fraction * (max - min));
+    if (!pointer) {
+      position = committed;
+      setPosition(position, { reason: 'resize' });
+    }
   }
 
   function destroy() {
@@ -446,12 +585,13 @@ export function createSnapController({
     pointerCancel,
     lostPointerCapture: (args = {}) => pointerCancel({ ...args, reason: 'lost-capture' }),
     key,
+    setSnapPoints,
     destroy,
   };
 }
 
-function capturePanelFrame(element) {
-  const computed = getComputedStyle(element);
+function capturePanelFrame(element, view = globalThis) {
+  const computed = view.getComputedStyle(element);
   const opacity = Number.parseFloat(computed.opacity);
   return {
     opacity: Number.isFinite(opacity) ? opacity : 1,
@@ -459,8 +599,8 @@ function capturePanelFrame(element) {
   };
 }
 
-function readTranslateX(element) {
-  const transform = getComputedStyle(element).transform;
+function readTranslateX(element, view = globalThis) {
+  const transform = view.getComputedStyle(element).transform;
   if (!transform || transform === 'none') return 0;
   if (transform.startsWith('matrix3d(')) {
     const values = transform.slice(9, -1).split(',').map(Number);
@@ -473,6 +613,7 @@ function readTranslateX(element) {
 /** Start the browser demo when this module is loaded by index.html. */
 export function startDemo(documentLike = globalThis.document) {
   if (!documentLike) return null;
+  const view = documentLike.defaultView ?? globalThis;
   const panel = documentLike.querySelector('[data-details]');
   const toggle = documentLike.querySelector('[data-toggle]');
   const track = documentLike.querySelector('[data-track]');
@@ -480,7 +621,7 @@ export function startDemo(documentLike = globalThis.document) {
   const status = documentLike.querySelector('[data-status]');
   if (!panel || !toggle || !track || !thumb || !status) return null;
 
-  const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const motionQuery = view.matchMedia?.('(prefers-reduced-motion: reduce)');
   let reduced = Boolean(motionQuery?.matches);
   let panelAnimation = null;
   let dragAnimation = null;
@@ -492,7 +633,7 @@ export function startDemo(documentLike = globalThis.document) {
   const disclosure = createDisclosureController({
     initial: CLOSED,
     reducedMotion: reduced,
-    capture: () => capturePanelFrame(panel),
+    capture: () => capturePanelFrame(panel, view),
     apply: ({ presentation, target, visible, reason }) => {
       panel.hidden = !visible;
       panel.style.opacity = String(presentation.opacity);
@@ -511,11 +652,13 @@ export function startDemo(documentLike = globalThis.document) {
     },
   });
 
-  toggle.addEventListener('click', () => {
+  const onToggleClick = () => {
     disclosure.setOpen(disclosure.getState().target !== OPEN, 'toggle');
-  });
+  };
+  toggle.addEventListener('click', onToggleClick);
 
   const maxPosition = () => Math.max(0, track.clientWidth - thumb.offsetWidth - 2 * thumb.offsetLeft);
+  const computeSnapPoints = () => [0, 0.5, 1].map((fraction) => fraction * maxPosition());
   const displayPosition = (value) => {
     const max = maxPosition();
     const clamped = Math.min(max, Math.max(0, value));
@@ -525,12 +668,12 @@ export function startDemo(documentLike = globalThis.document) {
   };
 
   const snap = createSnapController({
-    snapPoints: [0, 0.5, 1].map((fraction) => fraction * maxPosition()),
+    snapPoints: computeSnapPoints(),
     initial: 0,
     pauseMs: 120,
     projectionMs: 140,
     setPosition: displayPosition,
-    readPosition: () => readTranslateX(thumb),
+    readPosition: () => readTranslateX(thumb, view),
     stopMotion: () => {
       dragAnimation?.commitStyles?.();
       dragAnimation?.cancel?.();
@@ -546,7 +689,7 @@ export function startDemo(documentLike = globalThis.document) {
       const animation = thumb.animate(
         [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
         {
-          duration: Math.max(120, Math.min(320, 220 - Math.min(100, Math.abs(velocity.x) * 0.04))),
+          duration: 220 - Math.min(100, Math.abs(velocity.x) * 0.04),
           easing: 'cubic-bezier(.2,.8,.2,1)',
           fill: 'forwards',
         },
@@ -567,39 +710,53 @@ export function startDemo(documentLike = globalThis.document) {
     },
   });
 
-  const localX = (event) => {
-    const bounds = track.getBoundingClientRect();
-    return Math.min(maxPosition(), Math.max(0, event.clientX - bounds.left));
-  };
-  thumb.addEventListener('pointerdown', (event) => {
+  // Keep pointer coordinates in track space so subtracting grabOffset never
+  // clips reachable travel below maxPosition().
+  const localX = (event) => event.clientX - track.getBoundingClientRect().left;
+  const onPointerDown = (event) => {
     event.preventDefault();
     const x = localX(event);
-    const current = readTranslateX(thumb);
+    const current = readTranslateX(thumb, view);
     snap.pointerDown({
       pointerId: event.pointerId,
       position: x,
       timeMs: event.timeStamp,
       grabOffset: x - current,
     });
-  });
-  thumb.addEventListener('pointermove', (event) => {
+  };
+  const onPointerMove = (event) => {
     snap.pointerMove({ pointerId: event.pointerId, position: localX(event), timeMs: event.timeStamp });
-  });
-  thumb.addEventListener('pointerup', (event) => {
+  };
+  const onPointerUp = (event) => {
     snap.pointerUp({ pointerId: event.pointerId, position: localX(event), timeMs: event.timeStamp });
-  });
-  thumb.addEventListener('pointercancel', (event) => {
+  };
+  const onPointerCancel = (event) => {
     snap.pointerCancel({ pointerId: event.pointerId });
-  });
-  thumb.addEventListener('lostpointercapture', (event) => {
+  };
+  const onLostPointerCapture = (event) => {
     snap.lostPointerCapture({ pointerId: event.pointerId });
-  });
-  thumb.addEventListener('keydown', (event) => {
+  };
+  const onKeyDown = (event) => {
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
       snap.key(event.key);
     }
-  });
+  };
+  thumb.addEventListener('pointerdown', onPointerDown);
+  thumb.addEventListener('pointermove', onPointerMove);
+  thumb.addEventListener('pointerup', onPointerUp);
+  thumb.addEventListener('pointercancel', onPointerCancel);
+  thumb.addEventListener('lostpointercapture', onLostPointerCapture);
+  thumb.addEventListener('keydown', onKeyDown);
+
+  const onResize = () => snap.setSnapPoints(computeSnapPoints());
+  let resizeObserver = null;
+  if (typeof view.ResizeObserver === 'function') {
+    resizeObserver = new view.ResizeObserver(onResize);
+    resizeObserver.observe(track);
+  } else {
+    view.addEventListener?.('resize', onResize);
+  }
 
   const onReducedMotionChange = (event) => {
     reduced = Boolean(event.matches);
@@ -613,9 +770,25 @@ export function startDemo(documentLike = globalThis.document) {
   };
   motionQuery?.addEventListener?.('change', onReducedMotionChange);
 
+  const destroy = () => {
+    toggle.removeEventListener('click', onToggleClick);
+    thumb.removeEventListener('pointerdown', onPointerDown);
+    thumb.removeEventListener('pointermove', onPointerMove);
+    thumb.removeEventListener('pointerup', onPointerUp);
+    thumb.removeEventListener('pointercancel', onPointerCancel);
+    thumb.removeEventListener('lostpointercapture', onLostPointerCapture);
+    thumb.removeEventListener('keydown', onKeyDown);
+    resizeObserver?.disconnect();
+    view.removeEventListener?.('resize', onResize);
+    motionQuery?.removeEventListener?.('change', onReducedMotionChange);
+    disclosure.destroy();
+    snap.destroy();
+    if (view.motionDemo === demo) delete view.motionDemo;
+  };
+
   // Keep these handles available for manual smoke checks in DevTools.
-  const demo = { disclosure, snap, onReducedMotionChange };
-  if (globalThis.window) globalThis.window.motionDemo = demo;
+  const demo = { disclosure, snap, onReducedMotionChange, destroy };
+  if (view.window) view.window.motionDemo = demo;
   return demo;
 }
 
