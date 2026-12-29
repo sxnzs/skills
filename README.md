@@ -1,15 +1,44 @@
 # Skills
 
-**Skill Atlas** is the [browsable edition](#skill-atlas) of this repository,
-with raw files, install commands and an index for agents.
+Eleven portable agent workflows for debugging, review, design, decisions and status updates, browsable in [Skill Atlas](https://sxnzs.github.io/skills/) ([build locally](#skill-atlas)) with raw files, install commands and an agent index.
 
-Choose one edition to avoid duplicate names:
+[![Skill Atlas interactive map of 11 portable agent skills](docs/assets/skill-atlas.png)](https://sxnzs.github.io/skills/)
+
+### Quick install
+
+Pick one route so you don't install duplicates (details under [Portable plugin](#portable-plugin)):
+
+```sh
+# Any agent, as files you own (skills.sh)
+npx skills@latest add sxnzs/skills
+
+# Claude Code plugin
+claude plugin marketplace add sxnzs/skills && claude plugin install sxnzs-skills@sxnzs
+
+# Codex plugin
+codex plugin marketplace add sxnzs/skills && codex plugin add sxnzs-skills@sxnzs
+```
+
+Choose one edition:
 
 - **[Portable plugin](#portable-plugin) · 11 skills.** PR briefings live in
   `catch-up`, scoped gardening in `simplify` and agent setup in `bonsai`.
 - **[Personal bundle](#originals) · 12 skills.** [Kit Langton's eight originals](https://skills.kitlangton.com/)
   stay unchanged, including standalone `pr-brief`, alongside `debug`, `review`,
   `design` and `bonsai`.
+
+## Why these beat generic prompts (example: `catch-up`)
+
+Generic status requests dump branch lists, raw SHAs and logs you have to decode.
+[`catch-up`](skills/productivity/catch-up/SKILL.md) leads with the answer in plain English:
+
+**Before** (generic prompt):
+> Branch `feat/import-v2` (3 commits ahead, SHA `a91f4c2`): added csv/json/yaml parsers, unit tests passed locally in 412ms.
+> Branch `feat/export` is currently blocked pending receipt of fixture dataset from partner.
+> Large-file stress suite (`tests/perf/big.spec.ts`) has not been executed yet; `docs/` and `auth/` show zero diff.
+
+**After** (`catch-up`):
+> **Import is ready. Export is waiting on sample data.** Three formats now pass the round-trip check. The large-file test hasn't run. Nothing else changed.
 
 ## Portable catalog
 
