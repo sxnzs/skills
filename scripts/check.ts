@@ -38,6 +38,36 @@ export function decodeScalar(raw: string): string {
   return raw;
 }
 
+// Parse flat key/scalar YAML frontmatter at the top of a document.
+export function parseFrontmatter(text: string): { meta: Map<string, string>, errors: string[] } | undefined {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!front) return undefined;
+  const meta = new Map<string, string>();
+  const errors: string[] = [];
+  for (const line of front[1].split(/\r?\n/)) {
+    const field = /^([a-zA-Z][\w-]*):(?: (.*))?$/.exec(line);
+    if (!field) { errors.push(`malformed flat frontmatter ${JSON.stringify(line)}`); continue; }
+    const [, key, raw = ''] = field;
+    if (meta.has(key)) errors.push(`duplicate metadata ${key}`);
+    const quoted = raw.startsWith('"') || raw.startsWith("'");
+    let value = raw;
+    if (quoted) {
+      try {
+        value = decodeScalar(raw);
+      } catch {
+        errors.push(`malformed scalar for ${key}`);
+        continue;
+      }
+    }
+    if (!quoted && (raw.includes(': ') || raw.includes(' #')))
+      errors.push(`${key} needs quoting or rewording (contains ': ' or ' #')`);
+    if (!quoted && /^(?:[-?:](?:\s|$)|[#[\]{}|>!&*,%@`]|\s)/.test(raw))
+      errors.push(`${key} must be a flat scalar`);
+    meta.set(key, value);
+  }
+  return { meta, errors };
+}
+
 // Supports flat scalar frontmatter and inline Markdown links, not general YAML/Markdown.
 export function validate(root: string): string[] {
   const errors: string[] = [];
@@ -82,33 +112,12 @@ export function validate(root: string): string[] {
     }
     collect(join(skillsDir, bucket, name));
     const text = readFileSync(join(root, path), 'utf8');
-    const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-    if (!front) errors.push(`${name}: missing frontmatter`);
+    const parsed = parseFrontmatter(text);
+    if (!parsed) errors.push(`${name}: missing frontmatter`);
     else {
-      const meta = new Map<string, string>();
-      for (const line of front[1].split(/\r?\n/)) {
-        const field = /^([a-zA-Z][\w-]*):(?: (.*))?$/.exec(line);
-        if (!field) { errors.push(`${name}: malformed flat frontmatter ${JSON.stringify(line)}`); continue; }
-        const [, key, raw = ''] = field;
-        if (meta.has(key)) errors.push(`${name}: duplicate metadata ${key}`);
-        const quoted = raw.startsWith('"') || raw.startsWith("'");
-        let value = raw;
-        if (quoted) {
-          try {
-            value = decodeScalar(raw);
-          } catch {
-            errors.push(`${name}: malformed scalar for ${key}`);
-            continue;
-          }
-        }
-        if (!quoted && (raw.includes(': ') || raw.includes(' #')))
-          errors.push(`${name}: ${key} needs quoting or rewording (contains ': ' or ' #')`);
-        if (!quoted && /^(?:[-?:](?:\s|$)|[#[\]{}|>!&*,%@`]|\s)/.test(raw))
-          errors.push(`${name}: ${key} must be a flat scalar`);
-        meta.set(key, value);
-      }
-      if (meta.get('name') !== name) errors.push(`${name}: name must equal folder`);
-      const desc = meta.get('description') ?? '';
+      for (const error of parsed.errors) errors.push(`${name}: ${error}`);
+      if (parsed.meta.get('name') !== name) errors.push(`${name}: name must equal folder`);
+      const desc = parsed.meta.get('description') ?? '';
       if (!desc || Array.from(desc).length > 1024 || !desc.includes('Use when'))
         errors.push(`${name}: description empty, over 1024 characters, or lacks 'Use when'`);
     }

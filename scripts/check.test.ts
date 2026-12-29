@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { validate } from './check.ts';
+import { join, relative } from 'node:path';
+import { parseFrontmatter, validate } from './check.ts';
 import { copyLocalSkills, install } from './kit.ts';
 import { PREFACE, listSkills, readHandoffs, syncDocs } from './graph.ts';
 
@@ -329,3 +330,53 @@ test('upstream links must use a revision pinned in LINEAGE.md', () => fixture((r
   assert.equal(errors.length, 1, errors.join('\n'));
   assert.match(errors[0], /README\.md: upstream link .* not a revision pinned/);
 }));
+
+test('parseFrontmatter ignores body rules without opening delimiter and decodes quoted scalars', () => {
+  assert.equal(parseFrontmatter('# Body\n\ndescription: fake\n---\n'), undefined);
+  const eof = parseFrontmatter('---\nname: test-skill\ndescription: "A plan: yes. Use when needed."\ndisable-model-invocation: "true"\n---');
+  assert.ok(eof);
+  assert.deepEqual(eof.errors, []);
+  assert.equal(eof.meta.get('description'), 'A plan: yes. Use when needed.');
+  assert.equal(eof.meta.get('disable-model-invocation'), 'true');
+});
+
+test('link-skills.sh handles option-like and relative destinations, prunes stale repo links, and blocks repo paths', () => {
+  const root = mkdtempSync(join(tmpdir(), 'link-skills-test-'));
+  const repo = process.cwd();
+  const script = join(repo, 'scripts/link-skills.sh');
+  try {
+    const dashDest = join(root, '-dest');
+    const relDest = join(root, 'rel-dest');
+    mkdirSync(dashDest);
+    mkdirSync(relDest);
+    mkdirSync(join(dashDest, 'debug'));
+    symlinkSync(join(repo, 'skills/engineering/missing-skill'), join(dashDest, 'stale-abs'));
+    symlinkSync(join(relative(relDest, join(repo, 'skills/engineering')), 'missing-skill'), join(relDest, 'stale-rel'));
+    symlinkSync('/tmp/unrelated-missing-target', join(relDest, 'external-broken'));
+
+    const res = spawnSync('bash', [script, '-dest', 'rel-dest'], { cwd: root, encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /skip debug: -dest\/debug is a real directory/);
+    assert.match(res.stdout, /pruned stale-abs \(-dest\)/);
+    assert.match(res.stdout, /pruned stale-rel \(rel-dest\)/);
+    assert.match(res.stdout, /linked 11 skills into -dest/);
+    assert.equal(existsSync(join(dashDest, 'stale-abs')), false);
+    assert.equal(existsSync(join(relDest, 'stale-rel')), false);
+    assert.equal(lstatSync(join(relDest, 'external-broken')).isSymbolicLink(), true);
+    assert.equal(lstatSync(join(dashDest, 'debug')).isDirectory(), true);
+    assert.equal(lstatSync(join(dashDest, 'review')).isSymbolicLink(), true);
+    assert.equal(readlinkSync(join(dashDest, 'review')), join(repo, 'skills/engineering/review'));
+
+    const inside = spawnSync('bash', [script, 'skills'], { cwd: repo, encoding: 'utf8' });
+    assert.notEqual(inside.status, 0);
+    assert.match(inside.stderr, /resolves into this repo/);
+
+    const symToRepo = join(root, 'sym-to-repo');
+    symlinkSync(join(repo, 'skills'), symToRepo);
+    const viaSym = spawnSync('bash', [script, symToRepo], { cwd: root, encoding: 'utf8' });
+    assert.notEqual(viaSym.status, 0);
+    assert.match(viaSym.stderr, /resolves into this repo/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

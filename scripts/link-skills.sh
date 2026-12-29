@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s nullglob
 
 # Maintainer tool: symlink every skill in this checkout into local harness
 # skill directories, so `git pull` updates installed skills. Not an installer
@@ -12,7 +13,7 @@ set -euo pipefail
 # Links into this repo that no longer resolve (a moved or deleted skill) are
 # removed.
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
 if [ "$#" -gt 0 ]; then
   DESTS=("$@")
 else
@@ -28,32 +29,33 @@ fi
 
 skills=()
 while IFS= read -r -d '' skill_md; do
-  skills+=("$(dirname "$skill_md")")
+  skills+=("$(dirname -- "$skill_md")")
 done < <(find_skills | sort -z)
 
 for dest in "${DESTS[@]}"; do
-  if [ -L "$dest" ]; then
-    case "$(readlink -f "$dest")" in
-      "$REPO"|"$REPO"/*) echo "error: $dest resolves into this repo; remove it first" >&2; exit 1 ;;
-    esac
-  fi
+  [ -n "$dest" ] || { echo "error: empty destination path" >&2; exit 1; }
+  resolved_dest="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$dest")"
+  case "$resolved_dest" in
+    "$REPO"|"$REPO"/*) echo "error: $dest resolves into this repo; remove or choose an external path" >&2; exit 1 ;;
+  esac
   mkdir -p -- "$dest"
 
   for link in "$dest"/*; do
     [ -L "$link" ] || continue
     [ -e "$link" ] && continue
-    target="$(readlink "$link")"
-    case "$target" in /*) ;; *) target="$dest/$target" ;; esac
-    target="$(python3 -c 'import os, sys; print(os.path.normpath(sys.argv[1]))' "$target")"
+    target="$(readlink -- "$link")"
+    case "$target" in /*) ;; *) target="$resolved_dest/$target" ;; esac
+    target="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$target")"
     case "$target" in
-      "$REPO"/*) rm -- "$link"; echo "pruned $(basename "$link") ($dest)" ;;
+      "$REPO"/*) rm -- "$link"; echo "pruned $(basename -- "$link") ($dest)" ;;
     esac
   done
 
   for src in "${skills[@]}"; do
-    target="$dest/$(basename "$src")"
+    name="$(basename -- "$src")"
+    target="$dest/$name"
     if [ -e "$target" ] && [ ! -L "$target" ]; then
-      echo "skip $(basename "$src"): $target is a real directory" >&2
+      echo "skip $name: $target is a real directory" >&2
       continue
     fi
     ln -sfn -- "$src" "$target"

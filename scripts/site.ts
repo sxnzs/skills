@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodeScalar } from './check.ts';
+import { parseFrontmatter } from './check.ts';
 import { listSkills } from './graph.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -49,10 +49,9 @@ export function buildSite(out: string, base: string) {
       return { name: file, url: url(destination), bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
     }
     const main = publish('SKILL.md');
-    const front = read(dir + 'SKILL.md').split(/\r?\n---\r?\n/)[0];
-    const rawDescription = front.match(/^description: ([^\r\n]+)$/m)?.[1];
-    const description = rawDescription ? decodeScalar(rawDescription) : undefined;
-    const explicit = /^disable-model-invocation: true\r?$/m.test(front);
+    const parsed = parseFrontmatter(read(dir + 'SKILL.md'));
+    const description = parsed?.meta.get('description');
+    const explicit = parsed?.meta.get('disable-model-invocation') === 'true';
     if (!description) throw new Error(`No description: ${name}`);
     const files = tracked.filter(path => path.startsWith(dir) && path !== dir + 'SKILL.md')
       .map(path => publish(path.slice(dir.length)));
@@ -88,7 +87,7 @@ For manual installation, use [the manifest](${url('.well-known/skills.json')}). 
     write(path.slice('site/'.length), readFileSync(source));
   }
   const fallback = skills.map(s => `<li><a href="skills/${s.name}/SKILL.md">${s.name}</a></li>`).join('');
-  write('index.html', read('site/index.html').replace('<!-- links -->', fallback)
+  write('index.html', read('site/index.html').replace('<!-- links -->', () => fallback)
     .replace('/* catalog */', () => JSON.stringify(skills).replaceAll('<', '\\u003c')));
 }
 
