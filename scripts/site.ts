@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeScalar } from './check.ts';
@@ -80,7 +80,13 @@ Run \`npx skills@latest add sxnzs/skills --skill debug\` with the requested name
 
 For manual installation, use [the manifest](${url('.well-known/skills.json')}). For each selected skill save its url as <skills-dir>/<slug>/SKILL.md and every files entry at <skills-dir>/<slug>/<name>, retaining subdirectories. Verify each SHA-256 digest. Never overwrite local edits without confirmation.
 `);
-  cpSync(join(root, 'site'), out, { recursive: true });
+  const siteTracked = execFileSync('git', ['ls-files', '-z', '--', 'site/'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  for (const path of siteTracked) {
+    if (!path.startsWith('site/') || path.split('/').includes('..')) throw new Error(`Unexpected site path: ${path}`);
+    const source = join(root, path);
+    if (!lstatSync(source).isFile()) throw new Error(`Expected tracked file: ${path}`);
+    write(path.slice('site/'.length), readFileSync(source));
+  }
   const fallback = skills.map(s => `<li><a href="skills/${s.name}/SKILL.md">${s.name}</a></li>`).join('');
   write('index.html', read('site/index.html').replace('<!-- links -->', fallback)
     .replace('/* catalog */', () => JSON.stringify(skills).replaceAll('<', '\\u003c')));

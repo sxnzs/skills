@@ -37,7 +37,7 @@ for dest in "${DESTS[@]}"; do
       "$REPO"|"$REPO"/*) echo "error: $dest resolves into this repo; remove it first" >&2; exit 1 ;;
     esac
   fi
-  mkdir -p "$dest"
+  mkdir -p -- "$dest"
 
   for link in "$dest"/*; do
     [ -L "$link" ] || continue
@@ -46,7 +46,7 @@ for dest in "${DESTS[@]}"; do
     case "$target" in /*) ;; *) target="$dest/$target" ;; esac
     target="$(python3 -c 'import os, sys; print(os.path.normpath(sys.argv[1]))' "$target")"
     case "$target" in
-      "$REPO"/*) rm "$link"; echo "pruned $(basename "$link") ($dest)" ;;
+      "$REPO"/*) rm -- "$link"; echo "pruned $(basename "$link") ($dest)" ;;
     esac
   done
 
@@ -56,7 +56,7 @@ for dest in "${DESTS[@]}"; do
       echo "skip $(basename "$src"): $target is a real directory" >&2
       continue
     fi
-    ln -sfn "$src" "$target"
+    ln -sfn -- "$src" "$target"
   done
   echo "linked ${#skills[@]} skills into $dest"
 done
